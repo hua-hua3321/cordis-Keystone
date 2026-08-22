@@ -3,9 +3,16 @@
   "pre-commit": [
     "doc-governance",
     "validate-frontmatter",
-    "dotnet-build"
+    "dotnet-build",
+    "secret-scan",
+    "dotnet-helper-ban",
+    "dotnet-di-check",
+    "dotnet-god-class-check",
+    "dotnet-obsolete-check"
   ],
-  "commit-msg": [],
+  "commit-msg": [
+    "commit-msg-check"
+  ],
   "post-commit": [],
   "pre-push": []
 }
