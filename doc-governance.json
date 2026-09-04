@@ -1,0 +1,11 @@
+{
+  "scan": {
+    "skip_prefixes": [
+      ".git", "node_modules", "__pycache__", ".venv", "venv", "bin", "obj",
+      "dist", "build", ".graphify", ".hermes", ".omx", ".nuget", "packages",
+      "logs", "output", "tmp", "temp", "vendor",
+      ".tools", ".workbuddy", ".github",
+      "CHANGELOG", "CODE_OF_CONDUCT", "CONTRIBUTING", "SECURITY", "SUPPORT", "README.cn"
+    ]
+  }
+}

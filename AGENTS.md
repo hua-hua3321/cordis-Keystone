@@ -4,6 +4,12 @@ tags: [cordis-csharp, architecture, dotnet, plugin-system]
 created: 2026-08-15
 ---
 
+> 本项目继承 [`central-governance`](../central-governance/README.md) 通用治理规则。
+> 中央治理库功能说明（每次引用时读取最新版）：[`FUNCTION-MANUAL`](../central-governance/dsh-harness/FUNCTION-MANUAL.md)。
+> 治理操作（引入/同步/审核/规则管理）通过 [`central-governance-bootstrap`](../central-governance/dsh-harness/skills/central-governance-bootstrap/SKILL.md) 技能包调用。
+> **规则落地强制链路（R21）**：新增/修改治理规则/清单/验收标准时，必须先调用 `rule-enforcement-audit` 技能包做全流程一致性审查，再跑 `governance.py audit` 验证（详见 [`21-rule-enforcement-linkage.md`](../central-governance/rules/common/21-rule-enforcement-linkage.md)）。
+
+> 规则 ID 规范（R25）：详见中央 [`id-spec.md`](../central-governance/docs/id-spec.md)（唯一真源）——所有规则 ID 必须符合官方前缀表；项目新增规则用 M 前缀并登记 GOVERNANCE.md；项目内部编号不得使用中央前缀两位数字形态。使用 ID 前先读该文档。
 # Keystone 地基插件框架（cordis-csharp）
 
 > 基于 .NET 的通用地基插件框架：任何 C# 应用可嵌入。插件理念受 DeepSeek Harness vendored Cordis 启发（参照基线），**独立命名与定位，非 Cordis 再实现**；"Cordis" 在本仓仅作参照上游引用。

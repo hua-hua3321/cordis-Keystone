@@ -1,3 +1,7 @@
+---
+title: "Keystone Foundation Plugin Framework (cordis-csharp)"
+---
+
 # Keystone Foundation Plugin Framework (cordis-csharp)
 
 > A **universal foundation plugin framework** for .NET: any C# application can

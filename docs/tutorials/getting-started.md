@@ -1,3 +1,7 @@
+---
+title: "Keystone 快速上手（中文）"
+---
+
 # Keystone 快速上手（中文）
 
 > 通用地基插件框架（cordis-csharp）——任何 C# 应用都能嵌入的插件底层。
