@@ -9,7 +9,8 @@
     "dotnet-helper-ban",
     "dotnet-di-check",
     "dotnet-god-class-check",
-    "dotnet-obsolete-check"
+    "dotnet-obsolete-check",
+    "ledger-triggers"
   ],
   "commit-msg": [
     "commit-msg-check"
