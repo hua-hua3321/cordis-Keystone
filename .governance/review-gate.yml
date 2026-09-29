@@ -1,0 +1,14 @@
+review-gate:
+  bootstrapped: true
+  date: 2026-09-07
+  source: /Users/tovis/Projects/central-governance/templates/review-gate
+  deploy: symlink
+  # 项目绑定（真源模板以 bindings.xxx 引用这些值；模板本身零占位符）。
+  # 改命令只改这里，不改模板。本段由 sync-wiring-skill.py 维护骨架，值按项目实际填写。
+  bindings:
+      test_cmd: "dotnet test tests/Keystone.AI.Tests/Keystone.AI.Tests.csproj && dotnet test tests/Keystone.Config.Tests/Keystone.Config.Tests.csproj"  # 无 sln（git ls-files 零命中）；两个测试 csproj 逐个跑
+      arm_b_cmd: ""
+      src_dir: src  # auto（构建文件推断（dotnet））
+      task_dir: ""
+      test_file_glob: "**/*Tests.cs"  # tests/*.Tests 项目实存
+      config_reader: ""  # 项目无 runtime 配置注册表（仓内无 arms.yaml / features.*.yaml），留空
