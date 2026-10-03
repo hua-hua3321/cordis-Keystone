@@ -10,7 +10,8 @@
     "dotnet-di-check",
     "dotnet-god-class-check",
     "dotnet-obsolete-check",
-    "ledger-triggers"
+    "ledger-triggers",
+    "check-html-doc"
   ],
   "commit-msg": [
     "commit-msg-check"
