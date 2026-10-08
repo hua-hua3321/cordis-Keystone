@@ -85,17 +85,10 @@ AI 底层（LLM 适配/技能包/MCP/agent 编排）组合微软官方 MAF/MCP�
 - 设计文档改动必须同步：AGENTS.md 索引、docs/architecture/ 对应文档、decisions/ ADR
 - 参考项目：cognitive-tree-csharp（同构看板，slug cognitivetree-c / cognitive-tree-csharp）
 
-## 审核循环协议（中央统一，2026-10-08 起——取代本项目历史批次文档中的旧镜头/旧模式描述）
+## 治理条款（中央统一——AI 必读，全文见 `.governance/clauses/governance-clauses.md`）
 
-- **双任务制**：每轮审核 = ①修复核验（持上轮问题清单逐条验证已修且无回归）+
-  ②白板新挖（零投喂全范围扫描，附探查路径摘要）；禁"只验旧账"充当收敛
-- **收敛判定**：白板新挖 P0=P1=0 + 修复核验清零，双满足才收口；P2 挂账不阻塞
-- **首轮引导轮**：可注入缺陷族清单（中央库 templates/review-gate/defect-families.md
-  十二族）+ family_extract 生成的项目当期未清偿族；白板收敛轮零投喂（R30）
-- **幽灵交付三条**：一切"已修/已落文/零误伤"声称必附机械自证（grep/测试实跑
-  输出/diff）；同族清零（缺陷类全仓计数 0）；回归声称必附测试
-- **轮次上限**：同一 P0/P1 连续 10 轮未收敛 → 停止循环转人工（escalated）
-- 历史批次文档（如执行文档 §9 的四镜头/单镜头旧模式描述）为**历史记录**，
-  不再作为审核协议依据；完整纪律真源：中央库
-  `templates/review-gate/fix-discipline.md`（15 节）+ `defect-families.md`
-<!-- central-governance:clause:feedback:start -->
+以下三条为**义务触发器**——AI 必须按 `.governance/clauses/governance-clauses.md` 全文执行：
+
+1. **问题反馈**：遇中央库问题按 `.governance/clauses/feedback.md` 投收件箱（禁自改中央文件）
+2. **完成门禁**：声明完成前跑 `.governance/engines` 探针门禁 + TEST_CMD 贴 exit 0（回归声称必附测试；同族清零；边界七件套）
+3. **审核协议**：双任务制（修复核验+白板新挖）；收敛 P0=P1=0；缺陷族清单注入首轮；10 轮上限
