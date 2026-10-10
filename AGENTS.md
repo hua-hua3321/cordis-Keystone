@@ -93,6 +93,7 @@ AI 底层（LLM 适配/技能包/MCP/agent 编排）组合微软官方 MAF/MCP�
 2. **完成门禁**：声明完成前跑 `.governance/engines` 探针门禁 + TEST_CMD 贴 exit 0（回归声称必附测试；同族清零；边界七件套）
 3. **审核协议**：双任务制（修复核验+白板新挖）；收敛 P0=P1=0；缺陷族清单注入首轮；10 轮上限
 <!-- central-governance:clause:feedback:start -->
+<!-- clause-version: 1 -->
 ## 中央治理库问题反馈（2026-10-08 起，全项目统一条款）
 
 使用中遇到**中央治理库本身**的问题（规则/引擎/钩子/模板/技能缺陷或疑问），
@@ -117,6 +118,7 @@ python3 ../central-governance/scripts/governance.py submit-task submit \
 - 中央库流水线四问分诊后统一处理，结果经 notice 回推本项目
 <!-- central-governance:clause:feedback:end -->
 <!-- central-governance:clause:completion-gate:start -->
+<!-- clause-version: 1 -->
 ## 完成门禁与治理接入（DOC-031，2026-10-08 起，AI 自动执行）
 
 **治理面路径自判定**（零人工）：`python3 scripts/governance_paths.py`（拷贝部署，
@@ -137,6 +139,7 @@ message 含 fix/修复/修正 字样而 staged diff 无测试文件 → 提交�
 超长/二进制/绝对路径。完整纪律见中央库 `templates/review-gate/fix-discipline.md`。
 <!-- central-governance:clause:completion-gate:end -->
 <!-- central-governance:clause:review-protocol:start -->
+<!-- clause-version: 1 -->
 ## 审核循环协议（中央统一，2026-10-08 起——取代历史批次文档中的旧镜头/旧模式描述）
 
 - **双任务制**：每轮审核 = ①修复核验（持台账逐条验证已修且无回归 + **验收命令
