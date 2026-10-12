@@ -85,13 +85,6 @@ AI 底层（LLM 适配/技能包/MCP/agent 编排）组合微软官方 MAF/MCP�
 - 设计文档改动必须同步：AGENTS.md 索引、docs/architecture/ 对应文档、decisions/ ADR
 - 参考项目：cognitive-tree-csharp（同构看板，slug cognitivetree-c / cognitive-tree-csharp）
 
-## 治理条款（中央统一——AI 必读，全文见 `.governance/clauses/governance-clauses.md`）
-
-以下三条为**义务触发器**——AI 必须按 `.governance/clauses/governance-clauses.md` 全文执行：
-
-1. **问题反馈**：遇中央库问题按 `.governance/clauses/feedback.md` 投收件箱（禁自改中央文件）
-2. **完成门禁**：声明完成前跑 `.governance/engines` 探针门禁 + TEST_CMD 贴 exit 0（回归声称必附测试；同族清零；边界七件套）
-3. **审核协议**：双任务制（修复核验+白板新挖）；收敛 P0=P1=0；缺陷族清单注入首轮；10 轮上限
 <!-- central-governance:clause:feedback:start -->
 <!-- clause-version: 1 -->
 ## 中央治理库问题反馈（2026-10-08 起，全项目统一条款）
