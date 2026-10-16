@@ -111,7 +111,7 @@ python3 ../central-governance/scripts/governance.py submit-task submit \
 - 中央库流水线四问分诊后统一处理，结果经 notice 回推本项目
 <!-- central-governance:clause:feedback:end -->
 <!-- central-governance:clause:completion-gate:start -->
-<!-- clause-version: 1 -->
+<!-- clause-version: 2 -->
 ## 完成门禁与治理接入（DOC-031，2026-10-08 起，AI 自动执行）
 
 **治理面路径自判定**（零人工）：`python3 scripts/governance_paths.py`（拷贝部署，
@@ -130,6 +130,13 @@ message 含 fix/修复/修正 字样而 staged diff 无测试文件 → 提交�
 面走 HOOKS_SKIP 显式留痕）。**同族清零**：修复被点名缺陷后 grep 同族位置
 全量修复或声明豁免。**边界七件套自查**：空串/纯空白/null byte/NaN·inf/
 超长/二进制/绝对路径。完整纪律见中央库 `templates/review-gate/fix-discipline.md`。
+
+**中央台账纪律（DOC-085 B4a，2026-10-17 起）**：中央库台账 `docs/ISSUES.md` 是
+**渲染产物**（结构源 = `governance/issues.source.html`），台账表格**不可手改**——
+条目增改走 `doc_edit`（`--select "#I-NNN"` 必须附断言，I-064）或
+`backlog_to_issues --apply` 通道（写源后自动重渲染）；手工改源后跑
+`python3 scripts/render_issues.py --write` 重渲染。直写渲染物会被
+`check-doc-consistency::check_issues_rendered` 漂移检查拦下（fail-closed）。
 <!-- central-governance:clause:completion-gate:end -->
 <!-- central-governance:clause:review-protocol:start -->
 <!-- clause-version: 1 -->
