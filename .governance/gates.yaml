@@ -1,0 +1,8 @@
+# gates.yaml 骨架（DOC-031 统一门禁契约 §2.3 目标形态入口；只建骨架不填真值）。
+# 真值（targets/baseline/阈值）= 项目真值，变更属 allowlist 级留痕（§2.2 要件⑤）。
+# gates:
+#   - probe: line_count          # 探针名（必填）
+#     targets: [src/...]         # 路径（必填）
+#     baseline: .governance/baselines/flow.json
+#   - probe: dead_code
+#     lang: <语言>               # 缺实现=显式登记缺口，禁假装有门

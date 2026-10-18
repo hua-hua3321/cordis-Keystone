@@ -1,0 +1,1 @@
+../../../../central-governance/dsh-harness/skills/doc-review-pipeline/SKILL.md

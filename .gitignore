@@ -63,3 +63,6 @@ desktop.ini
 secrets.json
 .env
 .env.*
+
+# central-notices（中央通知队列，运行时产物，勿提交/勿手改）
+.governance/notices/

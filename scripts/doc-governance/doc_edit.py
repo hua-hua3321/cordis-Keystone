@@ -1,1 +1,1 @@
-/Users/tovis/Projects/central-governance/scripts/shared/doc-governance/doc_edit.py
+../../../central-governance/engines/doc_gate/doc_edit.py

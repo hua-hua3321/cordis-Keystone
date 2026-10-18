@@ -1,0 +1,1 @@
+../../central-governance/templates/review-gate/review-gate-check.sh

@@ -1,1 +1,1 @@
-/Users/tovis/Projects/central-governance/scripts/shared/doc-governance/md_to_html.py
+../../../central-governance/engines/doc_gate/md_to_html.py

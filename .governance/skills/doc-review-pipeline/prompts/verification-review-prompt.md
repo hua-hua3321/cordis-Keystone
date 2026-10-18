@@ -1,0 +1,1 @@
+../../../../../central-governance/dsh-harness/skills/doc-review-pipeline/prompts/verification-review-prompt.md
