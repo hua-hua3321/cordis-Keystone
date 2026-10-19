@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.76",
-  "installed_at": "2026-10-19T00:15:42Z",
+  "pack_version": "0.2.77",
+  "installed_at": "2026-10-19T15:04:06Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -62,7 +62,7 @@
     "scripts/shared/common/check_graphify_reminder.py": "008adc1f1373760ff329a0ce0f9822d0f1c29a166b95b059af663966198018ce",
     "scripts/shared/common/doc-consistency-checker.py": "19aabc4c340354d159289d92dfa638ea2e121443eb7062fae9be6aa7346cfdfa",
     "scripts/shared/common/doc-health-check.py": "306ba51cbbb7f7f033230e947ecd2670faa5d4366f40e60c2cbf10fdcfe01258",
-    "scripts/shared/doc-governance/README.md": "a30cc6f72391517b1f7d42e167da6b39c17055886bdc3866098a3005984c6a24",
+    "scripts/shared/doc-governance/README.md": "9731500a293ade7e80a62e15ae1895e8ee8d3618dd128bf175c4e11c11d6c085",
     "scripts/shared/doc-governance/config.tier-full.json": "bbda811d54a9af76c35780afd0b14de4f9b884bb24602269ac7443a5e176f935",
     "scripts/shared/doc-governance/config.tier-light.json": "178a1184463142b34d6243d41814687c7961aa113ee325e60f0ffafa18db5f35",
     "scripts/shared/doc-governance/cron-daily.sh": "38b42cdd18cc2c92e367aff70e82a2846208537e1cfe28bb810fb751772f2f83",
@@ -146,5 +146,5 @@
     "scripts/governance_paths.py": "38c76cfecf7149b583b19fc71d86d4929295c14035a5e0f66185f752e74020ad",
     "scripts/utils.py": "7dce519166d6a4a388cf222954f39e747d3f0b52cf3a58725d7db8c18142cdd6"
   },
-  "manifest_sha256": "75ca7503a728ca32d4aaab7c7884511fb90e23e31fdd407f067e2119a704daee"
+  "manifest_sha256": "034539cc4aa1be6b5d82c45bff1804c539b65667e35b6cfd7b329a659b3db496"
 }

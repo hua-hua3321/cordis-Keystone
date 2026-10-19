@@ -141,7 +141,7 @@ python3 scripts/doc-governance/doc_governance.py --project-dir . --config doc-go
 | Type 枚举 | TYPE | DEP | frontmatter 标准 | type 是否在允许列表中 | ❌ |
 | Status 枚举 | STATUS | DEP | 决策生命周期 | status 是否符合 type 的状态机 | ❌ |
 | 依赖关系 | DEP | DEP | 引用存在性 | depends_on 引用的 ID 是否存在 | ❌ |
-| Supersedes 双向 | SUP | DEP | 决策生命周期 | superseded_by 必须对应 supersedes（值可为 ID 或相对路径） | ❌ |
+| Supersedes 双向 | SUP | DEP | 决策生命周期 | superseded_by 必须对应 supersedes（值可为 ID 或相对路径）+ 目标存在 + status/归档位置校验 | ✅（DOC-094 批C 实测） |
 | 链接断裂 | LINK | DEP | 引用存在性 / 链接格式 | markdown 链接目标是否存在 | ❌ |
 | Stale 文档 | STALE | SAC | — | 活跃文档超过 N 天未更新（`stale_source`: mtime/git） | ✅ |
 | 文档体积 | SIZE | DEP | — | 文档行数超限 | ❌ |

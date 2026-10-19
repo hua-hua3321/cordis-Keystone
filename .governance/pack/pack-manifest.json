@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.76",
-  "created": "2026-10-19T00:15:42Z",
+  "pack_version": "0.2.77",
+  "created": "2026-10-19T15:04:06Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -288,8 +288,8 @@
     },
     {
       "path": "scripts/shared/doc-governance/README.md",
-      "sha256": "a30cc6f72391517b1f7d42e167da6b39c17055886bdc3866098a3005984c6a24",
-      "size": 14056
+      "sha256": "9731500a293ade7e80a62e15ae1895e8ee8d3618dd128bf175c4e11c11d6c085",
+      "size": 14123
     },
     {
       "path": "scripts/shared/doc-governance/config.tier-full.json",
@@ -702,6 +702,6 @@
       "size": 31981
     }
   ],
-  "content_fingerprint": "5e79983b093f0ee9d2fcc5e24fbee24ccaae61fec6ed1eb6af7f6291c2e9a80f",
-  "signature": "1bf2a2b88de59499421419b919346ee916dc537774e72a41cffa07bc1a04b30c"
+  "content_fingerprint": "5888b92f59bc87b0478b46bdf8aec3b8571f85a268238068ff3fb2af97ac4b46",
+  "signature": "aa983aab1068377357ba356eaae8e97cf601ea43332ac79a7d79b3cadaa0beee"
 }
