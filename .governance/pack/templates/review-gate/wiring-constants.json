@@ -1,0 +1,132 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "wiring-audit 校验常量的唯一机器可读真源（单一事实源）。SKILL.md 是人类可读描述，本文件是机器可读定义——check-task-plan.py 和 wiring-reconciliation.test.ts 都从这里读取，禁止在脚本里硬编码同名常量。",
+    "usage": "各语言校验脚本用各自的方式编译 pattern 字符串：Python re.compile(pattern) / JS new RegExp(pattern)。改这里 → 所有语言脚本生效。",
+    "sync": "bootstrap 部署到项目 .governance/wiring-constants.json；check-sync.py 检查项目副本与真源一致。"
+  },
+  "wiring_keywords": "(守卫|闸门|限流|拦截|接线|入口枚举|配置键|wiring|跨域|授权|迁移|幂等|行为变更|键契约|状态机)",
+  "incomplete": "状态[:：].*(🚧 计划|进行中|执行中)",
+  "executing": "状态[:：].*执行中",
+  "evidence_pointer": "(\\.(ts|tsx|js|jsx|sol|py|go|rs|java|cs)\\b.*:\\d+|__tests__/|\\.(test|spec)\\.(ts|tsx|js|jsx)|:\\d{1,4}\\b)",
+  "required_elements": [
+    {
+      "name": "单元五要素标题",
+      "marker": "## 单元五要素"
+    },
+    {
+      "name": "目标",
+      "marker": "- **目标**"
+    },
+    {
+      "name": "范围",
+      "marker": "- **范围**"
+    },
+    {
+      "name": "实现方案",
+      "marker": "- **实现方案"
+    },
+    {
+      "name": "验证标准",
+      "marker": "- **验证标准**"
+    },
+    {
+      "name": "接线对账表锚点",
+      "marker": "- **接线对账表**"
+    },
+    {
+      "name": "接线对账表节",
+      "marker": "## 接线对账表"
+    }
+  ],
+  "required_audit_summary": [
+    {
+      "name": "拷问摘要小节",
+      "marker": "## 拷问摘要"
+    },
+    {
+      "name": "Q6负向表述",
+      "marker": "Q6"
+    },
+    {
+      "name": "Q12目标可验证",
+      "marker": "Q12"
+    },
+    {
+      "name": "Q13行为变更",
+      "marker": "Q13"
+    },
+    {
+      "name": "Q14前后端接缝",
+      "marker": "Q14"
+    },
+    {
+      "name": "Q15安全基线",
+      "marker": "Q15"
+    },
+    {
+      "name": "Q16键契约对账",
+      "marker": "Q16"
+    },
+    {
+      "name": "Q17状态机矩阵",
+      "marker": "Q17"
+    }
+  ],
+  "default_glob": "meta/tasks/wt-*.md",
+  "task_dir": "meta/tasks",
+  "plan_doc": {
+    "_comment": "规划文档结构闸（plan_doc_structure，DOC-041 C3/C5）常量真源；plan-doc-structure.md.tpl 与 doc_governance 检查器均以此为准，禁在脚本/模板硬编码同名常量；legacy_exempt = 规则生效前 docs/plans 存量 type:proposal 文档的具名豁免；PLAN-UNDECLARED 仅约束 type:proposal（施工依据型）且未声明 review/plan-doc 锚 的文档——report/analysis 类记录不属规划队列（体检#1 收口）",
+    "marker_sections": [
+      "## 接线对账表",
+      "## 拷问摘要"
+    ],
+    "q_range": [
+      6,
+      17
+    ],
+    "q_item_regex": "^- \\*\\*Q(\\d{1,2})\\b",
+    "verdict_regex": "判定：\\s*(适用|不适用)",
+    "evidence_regex": "依据：[^\\n]*:\\d{1,4}",
+    "forbidden_literal": "待定",
+    "review_field": {
+      "key": "review",
+      "values": [
+        "none",
+        "light",
+        "full",
+        "pending"
+      ]
+    },
+    "legacy_exempt": [
+      "2026-09-13-review-gate-perf-optimization-plan.md",
+      "2026-09-26-审核门禁断言佐证预检与复扫覆盖矩阵.md",
+      "DOC-022-html-p0p1-fix-plan.md",
+      "DOC-023-r1-fix-plan.md",
+      "DOC-024-r2-fix-plan.md",
+      "DOC-025-rev-history-example.render.md",
+      "proposal-orchestration-semantics-declaration.md",
+      "proposal-review-discipline-rules.md",
+      "proposal-skill-lifecycle-phase2-3.md",
+      "proposal-triage-gate-rejected-projectid.md",
+      "proposal-writing-great-skills-rule.md",
+      "方案-治理机制模块化整合（五项目提取）.md",
+      "方案B-死代码棘轮引擎性能改造（交中央治理库）.md"
+    ],
+    "execution_plan": {
+      "_comment": "DOC-056 七面执行计划：仅 frontmatter plan-kind: execution-plan 强制；未声明不误伤存量",
+      "plan_kind_key": "plan_kind",
+      "plan_kind_value": "execution-plan",
+      "facet_markers": [
+        "## 抽象与设计模式",
+        "## 接缝与连接",
+        "## 测试设计（TDD）",
+        "## 影响调查"
+      ],
+      "test_classes": ["正常", "边界", "异常"],
+      "tdd_anchor": "TDD",
+      "impact_questions": ["上游", "下游", "波及"],
+      "evidence_regex": "(依据|指针)：[^\\n]*:\\d{1,4}"
+    }
+  }
+}

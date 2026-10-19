@@ -1,0 +1,218 @@
+{
+  "project": {
+    "name": "",
+    "version": "1.0"
+  },
+  "scan": {
+    "include_dirs": [
+      "docs",
+      "."
+    ],
+    "extensions": [
+      ".md"
+    ],
+    "skip_prefixes": [
+      ".git",
+      "node_modules",
+      "__pycache__",
+      ".venv",
+      "venv",
+      "bin",
+      "obj",
+      "dist",
+      "build",
+      ".graphify",
+      ".hermes",
+      ".omx",
+      ".nuget",
+      "packages",
+      "logs",
+      "output",
+      "tmp",
+      "temp",
+      "vendor"
+    ],
+    "classify_rules": [
+      [
+        "AGENTS\\.md$",
+        "active"
+      ],
+      [
+        "CLAUDE\\.md$",
+        "active"
+      ],
+      [
+        "GOVERNANCE\\.md$",
+        "active"
+      ],
+      [
+        "README\\.md$",
+        "active"
+      ],
+      [
+        "docs/",
+        "active"
+      ],
+      [
+        "planning/",
+        "reference"
+      ],
+      [
+        "archive/",
+        "deprecated"
+      ],
+      [
+        "deprecated/",
+        "deprecated"
+      ],
+      [
+        "templates/",
+        "reference"
+      ],
+      [
+        "examples/",
+        "reference"
+      ]
+    ]
+  },
+  "frontmatter": {
+    "required_common": [],
+    "required_by_type": {},
+    "allow_missing_frontmatter_in": [
+      "templates",
+      "examples",
+      ".claude"
+    ],
+    "diataxis_enum": [],
+    "type_enum": [],
+    "status_machine": null,
+    "id_patterns": {},
+    "anchor_pattern": "^[a-z][a-z0-9_-]{2,48}$",
+    "id_field": "id"
+  },
+  "checks": {
+    "frontmatter_present": {
+      "enabled": true,
+      "severity": "ERROR"
+    },
+    "frontmatter_fields": {
+      "enabled": true,
+      "severity": "ERROR"
+    },
+    "id_uniqueness": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "id_pattern": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "id_filename_match": {
+      "enabled": false,
+      "severity": "WARNING"
+    },
+    "type_enum": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "diataxis": {
+      "enabled": false,
+      "severity": "WARNING"
+    },
+    "status_enum": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "depends_on": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "supersedes": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "links": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "anchors": {
+      "enabled": false,
+      "severity": "WARNING"
+    },
+    "anchor_format": {
+      "enabled": false,
+      "severity": "WARNING"
+    },
+    "stale_docs": {
+      "enabled": true,
+      "severity": "WARNING"
+    },
+    "doc_size": {
+      "enabled": false,
+      "severity": "WARNING"
+    },
+    "tbd_todos": {
+      "enabled": false,
+      "severity": "INFO"
+    },
+    "references": {
+      "enabled": false,
+      "severity": "WARNING"
+    },
+    "terminology": {
+      "enabled": false,
+      "severity": "INFO"
+    },
+    "index_sync": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "plan_doc_structure": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "plan_doc_hierarchy": false,
+    "review_verdict_head_tail": {
+      "enabled": false,
+      "severity": "ERROR"
+    },
+    "inbox_integrity": {
+      "enabled": false,
+      "severity": "ERROR",
+      "_comment": "TK-0072/TK-0073：收件箱完整性（重复 ID/归档复活/认领态回退）。缺省关（多数项目无 governance/inbox/ 面）；中央库经 verify 的 plan-structure 步 --check inbox_integrity 显式跑"
+    }
+  },
+  "health": {
+    "stale_days": 90,
+    "max_doc_lines": 600,
+    "stale_source": "mtime"
+  },
+  "references": {
+    "patterns": {}
+  },
+  "terminology": {
+    "old_terms": {},
+    "glossary": {}
+  },
+  "index_sync": {
+    "readme_name": "README.md",
+    "columns": {
+      "doc_id": 0,
+      "link": 1,
+      "status": 2,
+      "version": 3
+    },
+    "id_cell_pattern": "^[A-Z][A-Z0-9]*-\\d+$",
+    "collective_pattern": "^[A-Z][A-Z0-9]*-\\d+~\\d+$",
+    "exempt": []
+  },
+  "tier": "light",
+  "html_doc": {
+    "enabled": true,
+    "hot_dirs": [
+      "docs/50_实施规划",
+      "docs/30_产品定义"
+    ],
+    "ratchet_diff_lines": 10
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "_local_ids": "<!-- local-ids: W3 | 本文件内 W3=审查侧协议修订工作包（DOC-041），非规则 ID -->",
+  "_meta": {
+    "version": "1.0",
+    "date": "2026-10-09",
+    "title": "review-ledger 台账豁免判定契约",
+    "purpose": "W3 分层裁定①交付物（docs/archive/2026-10-09-生成与审查重构执行文档.md 对账表第7行、验收硬门条款）：台账豁免的语义契约与 schema 单源。语义层留本立项，执行实现挂插件立项——分开交付归属，不分裂数据契约。",
+    "semantics": "豁免 = 某文件自最近一次 verdict=PASS 入账起，内容指纹（fingerprint）未再变化 → 复验轨可跳过该文件（台账豁免）。反向：指纹变化或无 PASS 记录 → 必须重审。",
+    "homogeneity": "执行实现（DSH 现执行件 dsh-harness/agent-presets/review-gate/src/ledger/store.mjs 对齐、非 DSH 最小 CLI scripts/review-ledger.py——两者均挂插件立项）须声明并匹配本文件 schema_version，验收硬门（C组）做条款所引版本与执行件声明版本同源比对。",
+    "degraded": "执行件未接入的宿主：豁免不生效并显式标注（降级态）；降级态不得宣称同源 100% 实证。",
+    "consumers": [
+      "templates/review-gate/zero-context-review.md §⑤（条款引用路径与语义）",
+      "templates/AGENTS-clauses-canonical.md clause:review-protocol（台账豁免 bullet）",
+      "dsh-harness/agent-presets/review-gate/src/ledger/store.mjs（插件立项对齐版本）",
+      "scripts/review-ledger.py（插件立项交付，known-missing 登记中）"
+    ]
+  },
+  "schema_version": "1.0",
+  "entry": {
+    "storage": "jsonl append-only（每行一个 JSON 对象）",
+    "required": ["ts", "file", "fingerprint", "verdict", "round_type", "schema_version"],
+    "fields": {
+      "ts": { "type": "string", "format": "ISO8601 with timezone", "desc": "入账时间" },
+      "file": { "type": "string", "desc": "仓内相对路径（正斜杠分隔）" },
+      "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$", "desc": "文件内容 sha256（小写十六进制）" },
+      "verdict": { "enum": ["PASS", "FAIL"], "desc": "PASS=该文件本轮审核通过；FAIL=未通过（FAIL 不产生豁免）" },
+      "round_type": {
+        "enum": ["guided", "reverify", "diff-scan", "gate", "merge"],
+        "desc": "guided=首轮引导轮；reverify=复验轨；diff-scan=diff 影响面白板；gate=全量零限制收敛闸；merge=合流对账"
+      },
+      "agent": { "type": "string", "optional": true, "desc": "审核方标识（agent/session id）" },
+      "schema_version": { "const": "1.0", "desc": "入账方声明的 schema 版本，须与本文件一致（同源比对依据）" }
+    }
+  },
+  "exemption_rule": {
+    "evaluate": "对文件 F：取其 ts 最大的 verdict=PASS 条目；若存在且当前 F 的 sha256 == 该条目 fingerprint → 复验轨豁免；否则重审。",
+    "fail_closed": "台账不可读 / schema_version 不匹配 / 指纹算法未知 → 不豁免（按需重审），禁静默放行。"
+  }
+}

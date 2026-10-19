@@ -1,0 +1,16 @@
+{
+  "_local_ids": "<!-- local-ids: W4 W6 | 本文件内 W4/W6 = DOC-041 工作包编号（大规划分层/项目侧推广），非规则 ID（同 review-ledger.schema.json 形态） -->",
+  "_meta": {"version": "1.0", "date": "2026-10-09",
+    "purpose": "W4 大规划分层（DOC-041）：决策ID/继承引用/合流节/预筛表 机器可读常量",
+    "migration": "W6 项目侧推广时并入 wiring-constants.json plan_doc 节（一次 sync-constants）；当前独立文件=刻意不改已同步真源",
+    "consumers": ["doc_governance plan_doc_hierarchy", "doc_plan_generator 预筛表"],
+    "b4_note": "v1 单源唯一定义=冲突的机械近似；全文复述冲突留 audit 维度13/人工"},
+  "suite_version": "1.0",
+  "sections": {"decisions": "## 规划层决策表", "merge": "## 合流对账", "inherit": "## 继承的规划层决策"},
+  "decision_id_regex": "P-\\d{1,3}",
+  "inherit_ref_regex": "继承\\s+(P-\\d{1,3})",
+  "decision_row_regex": "^\\|\\s*(P-\\d{1,3})\\s*\\|",
+  "task_types": {"default": [6,7,8,9,10,11,12,13,14,15,16,17],
+    "feature": [6,7,8,11,12,13,14,15,16,17],
+    "doc": [6,11,12,13,14], "chore": [6,12,13]}
+}

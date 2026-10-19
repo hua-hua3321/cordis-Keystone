@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "_doc": "域注册表示例（TK-0023 --domain-check）。复制到项目 .governance/domain-registry.json 后按项目裁剪。字段：domains=合法域清单（值域校验唯一真源）；前缀族 ≤2 层（如 diarize 与 diarize.client）；data-domain 取值不在清单内即报错。路径可经 --domain-registry 或 doc-governance.json html_doc.domain_registry 覆写。",
+  "version_note": "本文件为脚手架示例，域均为虚构样例，供格式参考，不参与任何真实项目校验",
+  "domains": [
+    "diarize",
+    "diarize.client",
+    "ffmpeg-det",
+    "paths"
+  ]
+}

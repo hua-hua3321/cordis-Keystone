@@ -1,0 +1,30 @@
+{
+  "//": "bootstrap-dev.ps1 的项目配置模板 — 复制到项目根目录并改名为 bootstrap-dev.config.json，按项目实况填写",
+  "//用法": "cp <中央库>/scripts/shared/dotnet/bootstrap-dev.config.example.json <项目根>/bootstrap-dev.config.json",
+  "//只写需要改的键": "缺失的键沿用脚本内置的默认/占位值；未知键会被告警并忽略（防拼错被静默吞掉）",
+  "//必须写实的键": "Project / ComposeProject / Containers —— 这三个仍是占位值（my-project、myproject-dev、myproject-*）时脚本会拦停退出",
+
+  "Project": "my-project",
+  "ComposeFile": "docker-compose.yml",
+  "ComposeProject": "myproject-dev",
+
+  "Containers": [
+    {
+      "Name": "myproject-pg-dev",
+      "Service": "postgres",
+      "Port": 5432,
+      "//HealthCheck": "可选；容器无 healthcheck 时不要写"
+    },
+    {
+      "Name": "myproject-redis-dev",
+      "Service": "redis",
+      "Port": 6379
+    }
+  ],
+
+  "//RunCommand": "启动命令（可省略，省略则不打印运行提示）",
+  "RunCommand": "dotnet run --project src/MyApp",
+
+  "//PreflightScript": "预检脚本，相对项目根（可选；不存在则跳过，输出仅供参考不阻断）",
+  "PreflightScript": ""
+}

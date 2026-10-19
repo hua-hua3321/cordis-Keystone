@@ -1,0 +1,2896 @@
+#!/usr/bin/env python3
+"""
+doc_governance.py — 通用文档治理工具（完整版）。
+
+统一的项目文档治理入口，聚合以下项目的最佳实践：
+  - digital-employee-platform: ID/type/status 校验、依赖验证、链接/锚点检查、写回/备份
+  - ox/consistency_checker: 引用解析、术语一致性、auto-fix
+  - SharpAutoCode/doc_health: 目录分类、stale 检测、旧术语检查
+
+设计原则:
+  1. 配置驱动：所有项目特有规则通过 JSON 配置注入
+  2. 模块化：每个检查项可以独立启用/禁用
+  3. 可写回：支持 --fix 自动修复 + 修改前备份
+  4. 零外部依赖：纯 Python stdlib
+  5. 多输出格式：Human/JSON/pre-commit 友好
+
+用法:
+  python3 doc_governance.py --project-dir /path/to/project
+  python3 doc_governance.py --project-dir . --config project-config.json
+  python3 doc_governance.py --project-dir . --fix
+  python3 doc_governance.py --project-dir . --scope M4
+  python3 doc_governance.py --project-dir . --json --only ERROR
+  python3 doc_governance.py --project-dir . --hook    # pre-commit 友好模式
+  python3 doc_governance.py --project-dir . --check plan_doc_structure
+                               # 只跑指定检查（可重复；无视配置 enabled 开关）
+
+参数:
+  --project-dir    项目根目录（必填）
+  --config         自定义配置路径
+  --verbose        详细输出
+  --fix            自动修复可修复项
+  --scope          只检查特定 ID 及相关文档
+  --only           只输出某级别（ERROR/WARNING/INFO）
+  --json           JSON 输出
+  --hook           pre-commit 模式（静默通过，失败则输出简短错误+退出码1）
+  --check          只运行指定检查名（可重复；无视 enabled 开关）
+  --output         输出报告路径
+
+退出码:
+  0 — 全部通过（或仅 WARNING/INFO）
+  1 — 有 ERROR
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import unquote
+
+from doc_governance_lib import (
+    Document, DocIndex, Finding,
+    backup_doc, build_index, classify_doc, load_config,
+    parse_document, parse_frontmatter, scan_docs, write_document,
+    extract_anchors, extract_heading_anchors, extract_links, extract_tbds,
+    extract_references,
+    git_last_commit_days_ago, git_last_commit_days_ago_many, resolve_link, status_icon, level_icon,
+    MD_LINK_RE,
+)
+
+
+# ═══════════════════════════════════════════════════════════
+# 审计日志
+# ═══════════════════════════════════════════════════════════
+
+
+def _audit_log(project_dir: Path, action: str, scope: str,
+               detail: dict[str, Any]):
+    """写入审计日志到 .governance-audit.log。"""
+    log_path = project_dir / ".governance-audit.log"
+    entry = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "action": action,
+        "scope": scope,
+        "detail": detail,
+    }
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+# ═══════════════════════════════════════════════════════════
+# 检查项
+# ═══════════════════════════════════════════════════════════
+
+
+def check_frontmatter_present(index: DocIndex, config: dict) -> list[Finding]:
+    findings = []
+    allow_missing = set(config["frontmatter"].get("allow_missing_frontmatter_in", []))
+    for doc in index.docs:
+        if doc.frontmatter:
+            continue
+        if any(seg in doc.rel_path.split("/") for seg in allow_missing):
+            continue
+        findings.append(Finding(
+            level="ERROR", code="FM-MISSING",
+            doc_rel=doc.rel_path, line=1,
+            message="文档缺少 YAML frontmatter",
+            fix_hint="在文件头部添加 --- id/type/status 等字段 ---",
+            auto_fixable=False,
+        ))
+    return findings
+
+
+def check_frontmatter_fields(index: DocIndex, config: dict) -> list[Finding]:
+    findings = []
+    fm_cfg = config["frontmatter"]
+    required_common = fm_cfg.get("required_common", [])
+    required_by_type = fm_cfg.get("required_by_type", {})
+
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        fm = doc.frontmatter
+
+        for field in required_common:
+            if field not in fm or fm.get(field) in (None, "", []):
+                findings.append(Finding(
+                    level="ERROR", code="FM-FIELD-MISSING",
+                    doc_rel=doc.rel_path, line=1,
+                    message=f"frontmatter 缺少必填字段: {field}",
+                    auto_fixable=False,
+                ))
+
+        doc_type = doc.doc_type
+        if doc_type and doc_type in required_by_type:
+            for field in required_by_type[doc_type]:
+                if field not in fm or fm.get(field) in (None, "", []):
+                    findings.append(Finding(
+                        level="ERROR", code="FM-FIELD-MISSING",
+                        doc_rel=doc.rel_path, line=1,
+                        message=f"type={doc_type} 缺少必填字段: {field}",
+                        auto_fixable=False,
+                    ))
+    return findings
+
+
+def check_id_uniqueness(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("id_uniqueness", {}).get("enabled", False):
+        return []
+    findings = []
+    seen: dict[str, list[Document]] = {}
+    for doc in index.docs:
+        if doc.doc_id:
+            seen.setdefault(doc.doc_id, []).append(doc)
+    for doc_id, docs in seen.items():
+        if len(docs) > 1:
+            for d in docs:
+                others = [x.rel_path for x in docs if x is not d]
+                findings.append(Finding(
+                    level="ERROR", code="ID-DUPLICATE",
+                    doc_rel=d.rel_path, line=1,
+                    message=f"ID 重复: {doc_id}（其他: {', '.join(others)}）",
+                ))
+    return findings
+
+
+def check_id_pattern(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("id_pattern", {}).get("enabled", False):
+        return []
+    findings = []
+    patterns = config["frontmatter"].get("id_patterns", {})
+    for doc in index.docs:
+        if not doc.doc_id or not doc.doc_type:
+            continue
+        pattern = patterns.get(doc.doc_type)
+        if pattern and not re.match(pattern, doc.doc_id):
+            findings.append(Finding(
+                level="ERROR", code="ID-PATTERN",
+                doc_rel=doc.rel_path, line=1,
+                message=f"ID '{doc.doc_id}' 不符合 type={doc.doc_type} 模式: {pattern}",
+            ))
+    return findings
+
+
+def check_id_filename_match(index: DocIndex, config: dict) -> list[Finding]:
+    """检查文档 ID 是否能从文件名推断（来自 DEP）。"""
+    if not config["checks"].get("id_filename_match", {}).get("enabled", False):
+        return []
+    findings = []
+    for doc in index.docs:
+        if not doc.doc_id:
+            continue
+        # 跳过 README/META 类型
+        if doc.doc_type in ("IDX", "META"):
+            continue
+        filename = Path(doc.rel_path).stem
+        if doc.doc_id not in filename and filename not in doc.doc_id:
+            findings.append(Finding(
+                level="WARNING", code="ID-FILENAME-MISMATCH",
+                doc_rel=doc.rel_path, line=1,
+                message=f"ID '{doc.doc_id}' 与文件名 '{filename}' 不匹配",
+            ))
+    return findings
+
+
+def check_type_enum(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("type_enum", {}).get("enabled", False):
+        return []
+    findings = []
+    valid_types = set(config["frontmatter"].get("type_enum", []))
+    if not valid_types:
+        return findings
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        t = doc.doc_type
+        if t and t not in valid_types:
+            findings.append(Finding(
+                level="ERROR", code="TYPE-INVALID",
+                doc_rel=doc.rel_path, line=1,
+                message=f"type='{t}' 不在允许列表: {sorted(valid_types)}",
+            ))
+    return findings
+
+
+def check_diataxis(index: DocIndex, config: dict) -> list[Finding]:
+    """检查 diataxis 枚举值合法性（来自 DEP）。"""
+    if not config["checks"].get("diataxis", {}).get("enabled", False):
+        return []
+    findings = []
+    valid = set(config["frontmatter"].get("diataxis_enum", []))
+    if not valid:
+        return findings
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        d = doc.frontmatter.get("diataxis")
+        if not d:
+            continue
+        if d not in valid:
+            findings.append(Finding(
+                level="ERROR", code="DIATAXIS-INVALID",
+                doc_rel=doc.rel_path, line=1,
+                message=f"diataxis='{d}' 不在允许值 {sorted(valid)}",
+                fix_hint=f"选 {', '.join(valid)} 之一",
+            ))
+    return findings
+
+
+def check_status_enum(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("status_enum", {}).get("enabled", False):
+        return []
+    findings = []
+    sm = config["frontmatter"].get("status_machine")
+    if not sm:
+        return findings
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        s = doc.frontmatter.get("status", "")
+        if not s:
+            continue
+        doc_type = doc.doc_type
+        if doc_type and doc_type in sm:
+            valid = set(sm[doc_type])
+            if s not in valid:
+                findings.append(Finding(
+                    level="ERROR", code="STATUS-INVALID",
+                    doc_rel=doc.rel_path, line=1,
+                    message=f"status='{s}' 不在 {doc_type} 的允许值: {valid}",
+                ))
+    return findings
+
+
+def check_depends_on(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("depends_on", {}).get("enabled", False):
+        return []
+    findings = []
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        deps = doc.frontmatter.get("depends_on", []) or []
+        if isinstance(deps, str):
+            deps = [deps]
+        for dep_id in deps:
+            if not index.find(dep_id):
+                findings.append(Finding(
+                    level="ERROR", code="DEP-NOT-FOUND",
+                    doc_rel=doc.rel_path, line=1,
+                    message=f"depends_on 引用了不存在的文档 ID: {dep_id}",
+                ))
+    return findings
+
+
+def resolve_doc_ref(index: DocIndex, ref: str, source_doc: Document,
+                    project_dir: Optional[Path] = None,
+                    config: Optional[dict] = None) -> Optional[Document]:
+    """按 doc_id 或相对路径解析文档引用（R10 双表达兼容：`superseded_by: ADR-002`
+    与 `superseded_by: new.md` 等价；路径相对源文档目录或项目根）。"""
+    hit = index.find(ref)
+    if hit:
+        return hit
+    if project_dir is None and config:
+        project_dir = config.get("_project_dir")
+    if not project_dir:
+        return None
+    project_dir = Path(project_dir).resolve()
+    for base in (source_doc.path.parent, project_dir):
+        cand = (base / ref).resolve()
+        try:
+            rel = cand.relative_to(project_dir).as_posix()
+        except ValueError:
+            continue
+        hit = index.find_by_path(rel)
+        if hit:
+            return hit
+    return None
+
+
+def check_supersedes(index: DocIndex, config: dict,
+                     fix: bool = False, project_dir: Optional[Path] = None) -> list[Finding]:
+    if not config["checks"].get("supersedes", {}).get("enabled", False):
+        return []
+    findings = []
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        sb = doc.frontmatter.get("superseded_by")
+        if sb:
+            target = resolve_doc_ref(index, str(sb), doc, project_dir=project_dir)
+            if not target:
+                findings.append(Finding(
+                    level="ERROR", code="SUPERSEDED-BY-NOT-FOUND",
+                    doc_rel=doc.rel_path, line=1,
+                    message=f"superseded_by={sb} 但目标文档不存在",
+                ))
+            else:
+                target_sup = target.frontmatter.get("supersedes", []) or []
+                if isinstance(target_sup, str):
+                    target_sup = [target_sup]
+                # 反向引用同样双表达兼容：id、相对路径、纯文件名任一命中即可
+                acceptable = {doc.doc_id, doc.rel_path, doc.path.name}
+                if not acceptable.intersection({str(x) for x in target_sup}):
+                    if fix and project_dir:
+                        # Auto-fix: 补上缺失的 supersedes
+                        updated = list(target_sup) + [doc.doc_id]
+                        target.frontmatter["supersedes"] = updated
+                        changed = write_document(target, project_dir, dry_run=False, backup=True)
+                        if changed:
+                            findings.append(Finding(
+                                level="INFO", code="SUPERSEDES-FIXED",
+                                doc_rel=target.rel_path, line=1,
+                                message=f"已自动补 supersedes: 添加 {doc.doc_id}",
+                                auto_fixable=True,
+                            ))
+                            _audit_log(project_dir, "fix-supersedes", doc.doc_id,
+                                       {"target": target.rel_path, "added": doc.doc_id})
+                            continue
+                    findings.append(Finding(
+                        level="ERROR", code="SUPERSEDES-NOT-BIDIRECTIONAL",
+                        doc_rel=doc.rel_path, line=1,
+                        message=f"superseded_by={sb}，但 {sb} 的 supersedes 不含 {doc.doc_id}",
+                        fix_hint=f"运行 --fix 自动补全",
+                        auto_fixable=True,
+                    ))
+        # P1-3（DOC-090 / TK-0097）：plans 退役通道——已收口必须 status=superseded
+        # 且迁 docs/archive/；反之声明 superseded_by 者必须同步 status。
+        _status = str(doc.frontmatter.get("status", ""))
+        if _status == "superseded" and doc.rel_path.startswith("docs/plans/"):
+            findings.append(Finding(
+                level="ERROR", code="PLAN-RETIRED-LOCATION",
+                doc_rel=doc.rel_path, line=1,
+                message="status=superseded 的计划仍在 docs/plans/——应迁 docs/archive/",
+            ))
+        if sb and _status != "superseded" and doc.rel_path.startswith("docs/plans/"):
+            findings.append(Finding(
+                level="ERROR", code="PLAN-RETIRED-STATUS",
+                doc_rel=doc.rel_path, line=1,
+                message=f"声明 superseded_by={sb} 但 status={_status!r}（应为 superseded）",
+            ))
+    return findings
+
+
+def check_links(index: DocIndex, config: dict, project_dir: Path) -> list[Finding]:
+    if not config["checks"].get("links", {}).get("enabled", False):
+        return []
+    findings = []
+    for doc in index.docs:
+        for text, url, line in extract_links(doc):
+            target_path, anchor = resolve_link(doc, url, project_dir)
+            # I-099：断链判定。`resolve_link` 仅在目标不可解析时返 None——
+            # `extract_links` 上游已穷尽排除谓词（lib:427-455）：任意 `scheme:`
+            # 前缀（http/https/mailto/ftp/tel/file/data…）与模板占位（含 {{/}}）
+            # 均被滤除，markdown title 已由 `link_target` 剥离；纯锚点 `#x` 走
+            # `if not path_part: return source_doc.path, anchor` **不返 None**
+            # ⇒ 到达此处的 `target_path is None` 等价于「相对路径不可解析」= 断链。
+            # 原实现把 None 与「目标缺失」两条都写成 `continue`（`:371` 的
+            # `url.startswith("#")` 为死分支），`:374` 的 LINK-BROKEN 恒不可达
+            # ⇒ 断链恒不报（假绿）。
+            #
+            # 审核轮 P2-6：`resolve_link` 只在 `target.exists()` 为真时返回非 None
+            # 路径，故 `or not target_path.exists()` 是恒 False 的残留死条件，
+            # 已删（避免读者误以为 None 与「缺失」是两类情形）。
+            if target_path is None:
+                findings.append(Finding(
+                    level="ERROR", code="LINK-BROKEN",
+                    doc_rel=doc.rel_path, line=line,
+                    message=f"链接断裂: [{text}]({url})",
+                    fix_hint="修正路径或移除链接",
+                ))
+    return findings
+
+
+def check_anchors(index: DocIndex, config: dict,
+                  project_dir: Path) -> list[Finding]:
+    """检查锚点引用是否在目标文档中存在（来自 DEP）。
+
+    I-106：此前只把含显式 `<a id="...">` 的文档放入 `anchor_map`（markdown
+    标题锚不识别）⇒ `target_rel in anchor_map` 近乎恒 False、`#anchor` 校验
+    静默跳过；且基准用了 CWD（`Path(".")`）与 `doc.path.parents[1]`（≠ 项目
+    根）。现并入 ATX 标题锚、以 `project_dir` 为基准，并把「目标可解析、落在
+    项目内却未入索引」显式记为 `ANCHOR-TARGET-UNINDEXED`（不静默跳过）。
+    """
+    if not config["checks"].get("anchors", {}).get("enabled", False):
+        return []
+    findings = []
+    # 构建所有文档的锚点索引（显式锚 + ATX 标题锚）
+    anchor_map: dict[str, set[str]] = {}
+    for doc in index.docs:
+        anchors = [a for a, _ in extract_anchors(doc)]
+        anchors += [a for a, _ in extract_heading_anchors(doc)]
+        if anchors:
+            anchor_map[doc.rel_path] = set(anchors)
+    indexed = {doc.rel_path for doc in index.docs}
+    root = project_dir.resolve()
+
+    for doc in index.docs:
+        for text, url, line in extract_links(doc):
+            if "#" not in url:
+                continue
+            path_part, anchor = url.rsplit("#", 1)
+            if not anchor:
+                continue
+            # 找目标文档
+            if not path_part:
+                target_rel = doc.rel_path
+            else:
+                target_path, _ = resolve_link(doc, url, project_dir)
+                target_rel = None
+                if target_path is not None and target_path.exists():
+                    try:
+                        target_rel = str(target_path.relative_to(root))
+                    except ValueError:
+                        # 目标落在项目外：非本索引面，跳过
+                        target_rel = None
+            if target_rel is not None:
+                if target_rel in indexed:
+                    # TK-hypit-0004 P1-2：锚点比较前 unquote——编码锚点
+                    # （#%E6%9E%B6…）须与解码后的标题锚/显式 id 比对
+                    if unquote(anchor) not in anchor_map.get(target_rel, set()):
+                        findings.append(Finding(
+                            level="WARNING", code="ANCHOR-NOT-FOUND",
+                            doc_rel=doc.rel_path, line=line,
+                            message=f"锚点 #{anchor} 在 {target_rel} 中不存在",
+                            fix_hint=f"在目标文档中插入 <a id='{unquote(anchor)}'></a>",
+                        ))
+                else:
+                    # 目标可解析且落在项目内，却未入索引 ⇒ 显式告警（不静默跳过）
+                    findings.append(Finding(
+                        level="WARNING", code="ANCHOR-TARGET-UNINDEXED",
+                        doc_rel=doc.rel_path, line=line,
+                        message=(f"锚点目标 {target_rel} 未入文档索引，"
+                                 f"无法校验 #{anchor}"),
+                        fix_hint="将目标文档纳入扫描面，或改用已索引文档",
+                    ))
+    return findings
+
+
+def check_anchor_format(index: DocIndex, config: dict) -> list[Finding]:
+    """检查锚点 ID 格式是否符合配置的 pattern（来自 DEP）。"""
+    if not config["checks"].get("anchor_format", {}).get("enabled", False):
+        return []
+    pattern_str = config["frontmatter"].get("anchor_pattern", "")
+    if not pattern_str:
+        return []
+    try:
+        pattern = re.compile(pattern_str)
+    except re.error:
+        return [Finding(level="ERROR", code="ANCHOR-PATTERN-INVALID",
+                        doc_rel="", line=0,
+                        message=f"anchor_pattern 正则无效: {pattern_str}")]
+    findings = []
+    for doc in index.docs:
+        for anchor_id, line in extract_anchors(doc):
+            if not pattern.match(anchor_id):
+                findings.append(Finding(
+                    level="WARNING", code="ANCHOR-FORMAT",
+                    doc_rel=doc.rel_path, line=line,
+                    message=f"锚点 id='{anchor_id}' 不符合模式 {pattern_str}",
+                ))
+    return findings
+
+
+def check_stale_docs(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("stale_docs", {}).get("enabled", False):
+        return []
+    stale_days = config["health"]["stale_days"]
+    # stale_source: "mtime"（默认，旧行为）| "git"（clone/checkout 重写 mtime 后取真实提交时间，失败回退 mtime）
+    stale_source = config["health"].get("stale_source", "mtime")
+    findings = []
+    _batch = {}
+    if stale_source == "git":
+        _batch = git_last_commit_days_ago_many(
+            [doc.path for doc in index.docs if doc.status == "active"])
+    for doc in index.docs:
+        if doc.status != "active":
+            continue
+        if stale_source == "git":
+            days = _batch.get(str(doc.path))
+            if days is None:
+                days = git_last_commit_days_ago(doc.path)
+            if days is None:
+                days = doc.modified_days_ago()
+        else:
+            days = doc.modified_days_ago()
+        if days > stale_days:
+            findings.append(Finding(
+                level="WARNING", code="STALE",
+                doc_rel=doc.rel_path, line=0,
+                message=f"活跃文档 {days} 天未更新（阈值: {stale_days} 天，来源: {stale_source}）",
+                fix_hint="复审内容并更新, 或改为 reference/deprecated",
+            ))
+    return findings
+
+
+def check_doc_size(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("doc_size", {}).get("enabled", False):
+        return []
+    max_lines = config["health"]["max_doc_lines"]
+    findings = []
+    for doc in index.docs:
+        line_count = len(doc.raw.split("\n"))
+        if line_count > max_lines:
+            findings.append(Finding(
+                level="WARNING", code="DOC-OVERSIZE",
+                doc_rel=doc.rel_path, line=0,
+                message=f"文档 {line_count} 行，超过阈值 {max_lines}",
+                fix_hint="考虑拆分文档",
+            ))
+    return findings
+
+
+def check_tbd_todos(index: DocIndex, config: dict,
+                    fix: bool = False, project_dir: Optional[Path] = None) -> list[Finding]:
+    if not config["checks"].get("tbd_todos", {}).get("enabled", False):
+        return []
+    findings = []
+    for doc in index.docs:
+        if not doc.frontmatter:
+            continue
+        tbds = extract_tbds(doc)
+        open_count = sum(1 for t in tbds if t[0] in ("TODO", "TBD", "FIXME"))
+        fm_count = doc.frontmatter.get("tbd_count")
+        if fm_count is not None and fm_count != open_count:
+            if fix and project_dir:
+                doc.frontmatter["tbd_count"] = open_count
+                changed = write_document(doc, project_dir, dry_run=False, backup=True)
+                if changed:
+                    findings.append(Finding(
+                        level="INFO", code="TBD-COUNT-FIXED",
+                        doc_rel=doc.rel_path, line=0,
+                        message=f"tbd_count 已自动同步: {fm_count} → {open_count}",
+                        auto_fixable=True,
+                    ))
+                    _audit_log(project_dir, "fix-tbd-count", doc.doc_id or "?",
+                               {"doc": doc.rel_path, "old": fm_count, "new": open_count})
+                    continue
+            findings.append(Finding(
+                level="WARNING" if open_count > 0 else "INFO",
+                code="TBD-COUNT-STALE",
+                doc_rel=doc.rel_path, line=0,
+                message=f"tbd_count={fm_count}，实际={open_count}",
+                fix_hint="运行 --fix 自动同步",
+                auto_fixable=True,
+            ))
+        elif fm_count is None and open_count > 0:
+            findings.append(Finding(
+                level="INFO", code="TBD-TODO",
+                doc_rel=doc.rel_path, line=0,
+                message=f"存在 {open_count} 个 TBD/TODO 标记（frontmatter 无 tbd_count）",
+            ))
+    return findings
+
+
+def check_references(index: DocIndex, config: dict,
+                     fix: bool = False, project_dir: Optional[Path] = None) -> list[Finding]:
+    if not config["checks"].get("references", {}).get("enabled", False):
+        return []
+    patterns = config["references"].get("patterns", {})
+    if not patterns:
+        return []
+    findings = []
+
+    # Build definition set from frontmatter defined_refs field (explicit declaration)
+    defined: dict[str, set[str]] = {}
+    for doc in index.docs:
+        fm_refs = doc.frontmatter.get("defined_refs", []) or []
+        if isinstance(fm_refs, str):
+            fm_refs = [fm_refs]
+        for pat_name, _ in patterns.items():
+            for r in fm_refs:
+                defined.setdefault(pat_name, set()).add(r)
+
+    # Check: body text matches that are NOT in any defined_refs = undefined references
+    for doc in index.docs:
+        refs = extract_references(doc.body, patterns)
+        for pat_name, matches in refs.items():
+            all_defined = defined.get(pat_name, set())
+            undefined = sorted(set(matches) - all_defined)
+            for ref in undefined:
+                if fix and project_dir:
+                    current_refs = doc.frontmatter.get("defined_refs", []) or []
+                    if isinstance(current_refs, str):
+                        current_refs = [current_refs]
+                    if ref not in current_refs:
+                        updated = list(current_refs) + [ref]
+                        doc.frontmatter["defined_refs"] = updated
+                        changed = write_document(doc, project_dir, dry_run=False, backup=True)
+                        if changed:
+                            findings.append(Finding(
+                                level="INFO", code="REF-FIXED",
+                                doc_rel=doc.rel_path, line=0,
+                                message=f"已自动添加 defined_refs: {ref}",
+                                auto_fixable=True,
+                            ))
+                            _audit_log(project_dir, "fix-ref", doc.doc_id or "?",
+                                       {"doc": doc.rel_path, "added_ref": ref})
+                            continue
+                findings.append(Finding(
+                    level="WARNING", code="REF-UNDEFINED",
+                    doc_rel=doc.rel_path, line=0,
+                    message=f"引用 {pat_name}:{ref} 未找到对应的定义",
+                    fix_hint="运行 --fix 自动添加 defined_refs 或手动补充定义",
+                    auto_fixable=True,
+                ))
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# 索引一致性（R10「主索引」维度实现，来自 envoytask 实战反馈）
+# ═══════════════════════════════════════════════════════════
+
+INDEX_VERSION_TOKEN_RE = re.compile(r"^(\d+(?:\.\d+)*)")
+
+
+# 表头列名 → 规范列槽（TK-0006：hypit 40_架构设计 域 INDEX 列序不同引发
+# 100 条 STATUS-MISMATCH 误报与 --fix 误写风险；按表头自动映射优先于全局 columns）
+_HEADER_COL_ALIASES = {
+    "doc_id": ("编号", "id", "#", "文档编号"),
+    "link": ("文档", "链接", "文件"),
+    "status": ("状态",),
+    "version": ("版本",),
+}
+
+
+def _columns_for(readme: Path, cfg: dict, header_cells: list[str] | None) -> dict:
+    """决定一份索引的列序：per-index 覆写 > 表头自动映射 > 全局 columns。"""
+    overrides = cfg.get("columns_overrides", {})
+    if isinstance(overrides, dict):
+        for key, cols in overrides.items():
+            key_s = str(key)
+            if (str(readme) == key_s or str(readme).endswith("/" + key_s)) and isinstance(cols, dict):
+                return dict(cols)
+    if header_cells:
+        names = [re.sub(r"\*", "", c).strip() for c in header_cells]
+        lowered = [c.lower() for c in names]
+        mapping: dict = {}
+        for slot, aliases in _HEADER_COL_ALIASES.items():
+            for alias in aliases:
+                if alias in names:
+                    mapping[slot] = names.index(alias)
+                    break
+                if alias.lower() in lowered:
+                    mapping[slot] = lowered.index(alias.lower())
+                    break
+        if all(k in mapping for k in ("doc_id", "link", "status", "version")):
+            return mapping
+    return cfg.get("columns", {"doc_id": 0, "link": 1, "status": 2, "version": 3})
+
+
+def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
+    """解析一份 README 索引表，返回 (行 dict 列表, 可疑行列表)。
+
+    可疑行（TK-0005，hypit 反馈）：含 md 链接、像文档索引行，但 id 列词法
+    不匹配 id_cell_pattern/collective_pattern —— 旧版直接 continue 静默跳过，
+    导致文档明明已登记却报 INDEX-MISSING（fail-silent）。现交由调用方产
+    WARNING（INDEX-ID-SUSPECT），不再无声吞行。
+    """
+    id_re = re.compile(cfg.get("id_cell_pattern", r"^[A-Z][A-Z0-9]*-\d+$"))
+    collective_re = re.compile(cfg.get("collective_pattern", r"^[A-Z][A-Z0-9]*-\d+~\d+$"))
+    rows: list[dict] = []
+    suspects: list[dict] = []
+    header_cells: list[str] | None = None
+    cols: dict | None = None
+    try:
+        text = readme.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return rows, suspects
+    for i, line in enumerate(text.split("\n"), 1):
+        s = line.strip()
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if cells[0] and set(cells[0]) <= {"-", ":", " "}:
+            if cols is None and header_cells is not None:
+                cols = _columns_for(readme, cfg, header_cells)  # 分隔行：锁定列序
+            continue
+        if cols is None:
+            if header_cells is None:
+                header_cells = cells  # 首个表行当表头候选
+                continue
+            cols = _columns_for(readme, cfg, header_cells)
+        if len(cells) <= max(cols.values()):
+            continue
+        id_cell = cells[cols["doc_id"]]
+        if not (id_re.match(id_cell) or collective_re.match(id_cell)):
+            # P1-2（复审）：只认本地 .md 相对链接——外链/锚点属导航行，不产 suspect
+            local_links = [m for m in MD_LINK_RE.finditer("".join(cells))
+                           if (t := m.group(2)) and not t.startswith(("#", "http://", "https://"))
+                           and t.split("#")[0].rstrip("/").lower().endswith((".md", ".markdown"))]
+            if local_links:
+                suspects.append({
+                    "readme": readme, "line_no": i, "id_cell": id_cell,
+                    "cells": cells,
+                })
+            continue  # 纯导航行（无链接）仍按非文档行跳过
+        link_m = MD_LINK_RE.search(cells[cols["link"]]) if cells[cols["link"]] else None
+        rows.append({
+            "readme": readme,
+            "line_no": i,
+            "doc_id": id_cell,
+            "is_collective": bool(collective_re.match(id_cell)),
+            "link": link_m.group(2) if link_m else "",
+            "status_cell": cells[cols["status"]],
+            "version_cell": cells[cols["version"]],
+            "cells": cells,
+            "cols": dict(cols),  # O-1（复审）：--fix 写回必须用本行实际列序，不得回全局 columns
+        })
+    return rows, suspects
+
+
+def check_index_sync(index: DocIndex, config: dict,
+                     fix: bool = False, project_dir: Optional[Path] = None) -> list[Finding]:
+    """README 索引 ↔ frontmatter 一致性（R10 主索引维度，envoytask 实战泛化）。
+
+    检查：
+      INDEX-MISSING          有 doc_id 的文档未出现在最近 README 索引表
+      INDEX-VERSION-MISMATCH 索引行版本列首个版本号 ≠ frontmatter version
+      INDEX-STATUS-MISMATCH  索引行状态列不含 frontmatter status 词
+      INDEX-ROW-DEAD         索引行链接目标不存在
+      INDEX-FIXED            （--fix）版本/状态单元格已按 frontmatter 真源重写
+
+    配置（config["index_sync"]，全部可选）：
+      readme_name        索引文件名，默认 "README.md"
+      columns            列序 {"doc_id":0,"link":1,"status":2,"version":3}
+                         （列序判定优先级：columns_overrides > 表头自动映射 > 本全局配置）
+      columns_overrides  per-index 列序覆写（TK-0006）：{"<路径后缀>": {同 columns 结构}}，
+                         如 {"40_架构设计/INDEX.md": {"doc_id":0,"link":1,"version":2,"status":3}}
+      id_cell_pattern    索引 id 列的编号词法，默认 ^[A-Z][A-Z0-9]*-\\d+$
+      collective_pattern 集合行模式（如 ADR-001~009）：链接指向目录 →
+                         覆盖目录内全部文档（只验覆盖，不验版本/状态）
+      exempt             不要求入索引的文件名或相对路径列表（导航式根索引/元文档）
+
+    产出代码：INDEX-MISSING / INDEX-VERSION-MISMATCH / INDEX-STATUS-MISMATCH /
+    INDEX-ROW-DEAD / INDEX-FIXED，以及 INDEX-ID-SUSPECT（WARNING，TK-0005：
+    行含文档链接但 id 列词法不符——旧版静默跳过导致 INDEX-MISSING 误报）。
+
+    匹配规则：先按 doc_id 相等，再按链接目标 == 文档路径；最近 README
+    （文档所在目录 → 祖先目录）优先。--fix 只重写失配单元格（frontmatter
+    为唯一真源），INDEX-MISSING / ROW-DEAD 不自动修。
+    """
+    if not config["checks"].get("index_sync", {}).get("enabled", False):
+        return []
+    cfg = config.get("index_sync", {})
+    readme_name = cfg.get("readme_name", "README.md")
+    exempt = set(cfg.get("exempt", []))
+    project_dir = Path(project_dir or config.get("_project_dir", "."))
+
+    # 一次性解析项目内全部 README 索引行
+    findings: list[Finding] = []
+    readme_rows: dict[Path, list[dict]] = {}
+    index_suspects: list[dict] = []  # TK-0005：像索引行但 id 词法不符 → WARNING，不静默吞
+    for doc in index.docs:
+        d = doc.path.parent
+        while d != project_dir.parent:
+            readme = d / readme_name
+            if readme.exists() and readme not in readme_rows:
+                readme_rows[readme], suspects = _parse_index_rows(readme, cfg)
+                index_suspects.extend(suspects)
+            if d == project_dir:
+                break
+            d = d.parent
+    for s in index_suspects:
+        findings.append(Finding(
+            level="WARNING", code="INDEX-ID-SUSPECT",
+            doc_rel=str(s["readme"].relative_to(project_dir)),
+            line=s["line_no"],
+            message=(f"索引行含文档链接但 id 列「{s['id_cell']}」不匹配 id_cell_pattern"
+                     "——若它确是文档登记行，请修正 id 词法或调整 id_cell_pattern/"
+                     "columns_overrides（旧行为=静默跳过，会造成 INDEX-MISSING 误报）"),
+            auto_fixable=False,
+        ))
+
+    def nearest_readmes(doc: Document) -> list[Path]:
+        out, d = [], doc.path.parent
+        while True:
+            r = d / readme_name
+            if r.exists():
+                out.append(r)
+            if d == project_dir:
+                break
+            d = d.parent
+        return out
+
+    # 注意：findings 已在上方收件箱解析处初始化（含 INDEX-ID-SUSPECT），
+    # 此处不得重复 `= []`，否则 suspect 全部被清空（复审 P0-1 实测逃逸形态）。
+    pending_fixes: dict[int, dict] = {}
+
+    for doc in index.docs:
+        if doc.path.name == readme_name:
+            continue
+        if doc.rel_path in exempt or doc.path.name in exempt:
+            continue
+        if not doc.doc_id:
+            findings.append(Finding(
+                level="ERROR", code="INDEX-MISSING",
+                doc_rel=doc.rel_path, line=1,
+                message="文档无 doc_id，无法入索引",
+            ))
+            continue
+
+        hit = None
+        for readme in nearest_readmes(doc):
+            for row in readme_rows.get(readme, []):
+                target = Path(readme.parent / row["link"]).resolve() if row["link"] else None
+                if row["doc_id"] == doc.doc_id or (target == doc.path.resolve()):
+                    hit = row
+                    break
+            if hit:
+                break
+        if hit is None:
+            for readme in nearest_readmes(doc):
+                for row in readme_rows.get(readme, []):
+                    if not row["is_collective"] or not row["link"]:
+                        continue
+                    target_dir = Path(readme.parent / row["link"])
+                    if target_dir.is_dir():
+                        try:
+                            if doc.path.resolve().is_relative_to(target_dir.resolve()):
+                                hit = row
+                                break
+                        except (OSError, ValueError):
+                            continue
+                if hit:
+                    break
+        if hit is None:
+            findings.append(Finding(
+                level="ERROR", code="INDEX-MISSING",
+                doc_rel=doc.rel_path, line=1,
+                message=f"{doc.doc_id} 未出现在任何最近 {readme_name} 索引表",
+                fix_hint="在文档所在目录（或父目录）README 补索引行",
+            ))
+            continue
+        if hit["is_collective"]:
+            continue  # 集合行只验覆盖
+
+        # 版本失配（--fix：frontmatter 为真源重写单元格）
+        fm_version = str(doc.frontmatter.get("version", ""))
+        vm = INDEX_VERSION_TOKEN_RE.match(hit["version_cell"])
+        if vm and vm.group(1) != fm_version:
+            if fix and project_dir:
+                hit["cells"][hit["cols"]["version"]] = \
+                    INDEX_VERSION_TOKEN_RE.sub(fm_version, hit["version_cell"], count=1)
+                pending_fixes[id(hit)] = hit
+                findings.append(Finding(
+                    level="INFO", code="INDEX-FIXED",
+                    doc_rel=doc.rel_path, line=hit["line_no"],
+                    message=f"索引版本 {vm.group(1)} → {fm_version}（{hit['readme'].name} 第 {hit['line_no']} 行）",
+                    auto_fixable=True,
+                ))
+            else:
+                findings.append(Finding(
+                    level="ERROR", code="INDEX-VERSION-MISMATCH",
+                    doc_rel=hit["readme"].relative_to(project_dir).as_posix(), line=hit["line_no"],
+                    message=f"{doc.doc_id} 索引版本 {vm.group(1)} ≠ frontmatter {fm_version}（第 {hit['line_no']} 行）",
+                    fix_hint="运行 --fix 以 frontmatter 为真源重写",
+                    auto_fixable=True,
+                ))
+
+        # 状态失配（索引状态列应包含 frontmatter 状态词；--fix 重写状态词）
+        fm_status = str(doc.frontmatter.get("status", ""))
+        if fm_status and fm_status not in hit["status_cell"]:
+            if fix and project_dir:
+                sc = hit["cols"]["status"]
+                new_cell = re.sub(r"\b[a-z]+\b", fm_status, hit["status_cell"], count=1) or fm_status
+                hit["cells"][sc] = new_cell
+                pending_fixes[id(hit)] = hit
+                findings.append(Finding(
+                    level="INFO", code="INDEX-FIXED",
+                    doc_rel=doc.rel_path, line=hit["line_no"],
+                    message=f"索引状态「{hit['status_cell']}」→「{fm_status}」（{hit['readme'].name} 第 {hit['line_no']} 行）",
+                    auto_fixable=True,
+                ))
+            else:
+                findings.append(Finding(
+                    level="ERROR", code="INDEX-STATUS-MISMATCH",
+                    doc_rel=hit["readme"].relative_to(project_dir).as_posix(), line=hit["line_no"],
+                    message=f"{doc.doc_id} 索引状态「{hit['status_cell']}」≠ frontmatter「{fm_status}」（第 {hit['line_no']} 行）",
+                    fix_hint="运行 --fix 以 frontmatter 为真源重写",
+                    auto_fixable=True,
+                ))
+
+    # 索引行死链
+    for readme, rows in readme_rows.items():
+        for row in rows:
+            if not row["link"]:
+                continue
+            target = readme.parent / row["link"]
+            if not target.exists():
+                findings.append(Finding(
+                    level="ERROR", code="INDEX-ROW-DEAD",
+                    doc_rel=readme.relative_to(project_dir).as_posix(), line=row["line_no"],
+                    message=f"索引行链接目标不存在: {row['link']}（{row['doc_id']}）",
+                ))
+
+    # 应用 --fix
+    if pending_fixes:
+        by_readme: dict[Path, list[dict]] = {}
+        for row in pending_fixes.values():
+            by_readme.setdefault(row["readme"], []).append(row)
+        for readme, fix_rows in by_readme.items():
+            lines = readme.read_text(encoding="utf-8").split("\n")
+            for row in fix_rows:
+                lines[row["line_no"] - 1] = "| " + " | ".join(row["cells"]) + " |"
+            readme.write_text("\n".join(lines), encoding="utf-8")
+
+    return findings
+
+
+def check_terminology(index: DocIndex, config: dict) -> list[Finding]:
+    if not config["checks"].get("terminology", {}).get("enabled", False):
+        return []
+    findings = []
+    old_terms = config["terminology"].get("old_terms", {})
+    glossary = config["terminology"].get("glossary", {})
+
+    for doc in index.docs:
+        if doc.status == "deprecated":
+            continue
+
+        # 1. Old→new 映射检查
+        for old_term, new_term in old_terms.items():
+            for i, line in enumerate(doc.raw.split("\n"), 1):
+                if re.search(rf'\b{re.escape(old_term)}\b', line):
+                    if re.search(rf'(旧.*{re.escape(old_term)}|{re.escape(old_term)}.*→)', line):
+                        continue
+                    findings.append(Finding(
+                        level="INFO", code="OLD-TERM",
+                        doc_rel=doc.rel_path, line=i,
+                        message=f"旧术语 `{old_term}` → `{new_term}`",
+                        fix_hint=f"将 {old_term} 替换为 {new_term}",
+                    ))
+                    break
+
+        # 2. 术语表一致性检查（检查是否使用了词汇表的规范名称）
+        if glossary:
+            text = doc.raw
+            for term, definition in glossary.items():
+                # 查找非标准变体（大小写不一致、少空格错别字等）
+                for i, line in enumerate(text.split("\n"), 1):
+                    # 跳过 frontmatter
+                    if i <= (doc.fm_end or 0):
+                        continue
+                    lower_line = line.lower()
+                    lower_term = term.lower()
+                    if lower_term in lower_line and term not in line:
+                        findings.append(Finding(
+                            level="INFO", code="TERM-CASE",
+                            doc_rel=doc.rel_path, line=i,
+                            message=f"术语 `{term}` 大小写不一致: {line.strip()[:60]}",
+                            fix_hint=f"统一使用 `{term}`",
+                        ))
+                        break
+
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# Scope 过滤
+# ═══════════════════════════════════════════════════════════
+
+
+def filter_by_scope(index: DocIndex, scope: str) -> DocIndex:
+    """只保留指定 ID 及其依赖/反向依赖文档。"""
+    target = index.find(scope)
+    if not target:
+        print(f"⚠️ scope ID '{scope}' 未找到，回退到全量", file=sys.stderr)
+        return index
+
+    related_ids = {scope}
+    deps = target.frontmatter.get("depends_on", []) or []
+    if isinstance(deps, str):
+        deps = [deps]
+    related_ids.update(deps)
+    for d in index.docs:
+        dd = d.frontmatter.get("depends_on", []) or []
+        if isinstance(dd, str):
+            dd = [dd]
+        if scope in dd:
+            related_ids.add(d.doc_id)
+
+    new_index = DocIndex()
+    for d in index.docs:
+        if d.doc_id in related_ids or not d.doc_id:
+            new_index.add(d)
+    return new_index
+
+
+# ═══════════════════════════════════════════════════════════
+# 检查调度
+# ═══════════════════════════════════════════════════════════
+
+
+def check_issues_registry(index: DocIndex, config: dict,
+                          project_dir: Optional[Path] = None) -> list[Finding]:
+    """问题台账统一登记检查（R26）。
+
+    项目在 config 启用后，校验 docs/ISSUES.md 问题台账：
+      1. 台账文件必须存在且带 frontmatter（启用即承诺登记）；
+      2. 🔴阻塞/🟡待办 两区每行必须含证据指针（file:line / 数据文件）；
+      3. ✅已解决区每行必须含验证证据列；
+      4. 状态枚举：blocked/open/doing（done 进已解决区）。
+    设计原则：机器管结构校验，问题本身的语义处置归 AI/人（R26 §分工）。"""
+    cfg = config["checks"].get("issues_registry", {})
+    rel = str(cfg.get("path") or "docs/ISSUES.md")
+    base = Path(project_dir or config.get("_project_dir") or Path.cwd())
+    f = base / rel
+    findings: list[Finding] = []
+    if not f.exists():
+        findings.append(Finding(level="ERROR", code="REG-MISSING", doc_rel=rel,
+                                line=0,
+                                message=f"问题台账不存在：{rel}（启用 issues_registry 即承诺建立）"))
+        return findings
+    try:
+        text = f.read_text(encoding="utf-8")
+    except OSError as e:
+        findings.append(Finding(level="ERROR", code="REG-READ", doc_rel=rel, line=0,
+                                message=f"台账不可读：{e}"))
+        return findings
+    if not text.lstrip().startswith("---"):
+        findings.append(Finding(level="ERROR", code="REG-FM", doc_rel=rel, line=0,
+                                message="台账缺少 frontmatter"))
+    lines = text.splitlines()
+    section = ""
+    # 证据指针扩展名：语言源码文件也是合法证据（dotnet/ts/go 项目 issue 的 file:line 天然是源码，
+    # 只认 md/py/json 会让 C#/TS 项目的真实证据全部判缺——cognitive-tree-csharp 实测 5 条误报）
+    ev_re = re.compile(r"[\w./-]+\.(?:md|py|json|jsonl|cs|ts|tsx|js|jsx|go|rs|java|yaml|yml|sh|ps1)(?::\d+)?")
+    id_re = re.compile(r"^\|\s*([A-Z]{1,3}-?[A-Za-z0-9]*)\s*\|")
+    for i, line in enumerate(lines, 1):
+        if line.startswith("## "):
+            if "阻塞" in line:
+                section = "blocked"
+            elif "待办" in line:
+                section = "open"
+            elif "已解决" in line:
+                section = "done"
+            else:
+                section = ""
+            continue
+        if not line.startswith("|") or set(line) <= {"|", "-", " ", ":"}:
+            continue
+        if "问题" in line and "来源" in line:
+            continue  # 表头
+        if section in ("blocked", "open"):
+            if not ev_re.search(line):
+                findings.append(Finding(
+                    level="ERROR", code="REG-EVIDENCE", doc_rel=rel, line=i,
+                    message=f"{section} 区条目缺证据指针（file:line / 数据文件）：{line[:60]}"))
+        elif section == "done":
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            verification = cells[-2] if len(cells) >= 4 else ""
+            if not verification or verification == "—":
+                findings.append(Finding(
+                    level="ERROR", code="REG-VERIFICATION", doc_rel=rel, line=i,
+                    message=f"已解决条目缺验证证据（验证列须填复跑命令/对比结果）：{line[:60]}"))
+    return findings
+
+
+def check_status_issues_division(index: DocIndex, config: dict,
+                                 project_dir: Optional[Path] = None) -> list[Finding]:
+    """STATUS/ISSUES 一致性与分工检查（R27）。
+
+    分工：STATUS=状态面（现状唯一真源，待办只放摘要+指针）；
+    ISSUES=问题/待办面（条目唯一事实源，结构化登记）。校验：
+      1. 状态面「还需要/阻塞」段出现表格行＝复制台账条目（双源，SIS-001）；
+      2. 状态面待办段有实质内容却无指向台账的指针（SIS-002）；
+      3. 状态面/台账文件缺失——启用即承诺成对存在（SIS-003）；
+      4. 状态面声明「共 N 条」与台账 🟡+🔴 实际条数不一致（SIS-004）；
+      5. 台账内条目编号重复（SIS-005）。
+    设计原则：机器管形态/指针/计数/编号，问题语义与优先级归 AI/人（R27 §分工边界）。"""
+    cfg = config["checks"].get("status_issues_division", {})
+    if not cfg.get("enabled", False):
+        return []
+    status_rel = str(cfg.get("status_path") or "docs/STATUS.md")
+    issues_rel = str(cfg.get("issues_path") or "docs/ISSUES.md")
+    base = Path(project_dir or config.get("_project_dir") or Path.cwd())
+    findings: list[Finding] = []
+    sf, inf = base / status_rel, base / issues_rel
+
+    # SIS-003 成对存在性
+    if not inf.exists():
+        findings.append(Finding(
+            level="ERROR", code="SIS-003", doc_rel=issues_rel, line=0,
+            message=f"台账不存在：{issues_rel}（启用 status_issues_division 即承诺建立）"))
+    if not sf.exists():
+        findings.append(Finding(
+            level="ERROR", code="SIS-003", doc_rel=status_rel, line=0,
+            message=f"状态面不存在：{status_rel}（两份文档须成对，否则分工无从校验）"))
+        return findings
+
+    # ---- 状态面：扫描「还需要 / 阻塞」段
+    try:
+        stext = sf.read_text(encoding="utf-8")
+    except OSError as e:
+        findings.append(Finding(level="ERROR", code="SIS-READ", doc_rel=status_rel, line=0,
+                                message=f"状态面不可读：{e}"))
+        return findings
+    iss_name = Path(issues_rel).name
+    section, pend_lines, has_link, declared = "", [], False, None
+    for i, line in enumerate(stext.splitlines(), 1):
+        if line.startswith("## "):
+            section = "pending" if ("还需要" in line or "阻塞" in line) else ""
+            continue
+        if section != "pending":
+            continue
+        pend_lines.append((i, line))
+        s = line.strip()
+        # SIS-001：表格行＝把台账条目明细搬进了状态面
+        if s.startswith("|") and set(s) > {"|", "-", " ", ":"}:
+            findings.append(Finding(
+                level="ERROR", code="SIS-001", doc_rel=status_rel, line=i,
+                message="状态面待办段出现表格行＝复制台账条目明细（R27：只放摘要+指针，明细归台账）"))
+        if iss_name in line:
+            has_link = True
+        m = re.search(r"共\s*\**\s*(\d+)\s*条", line)
+        if m:
+            declared = int(m.group(1))
+    substance = [ln for _, ln in pend_lines
+                 if ln.strip() and ln.strip().lstrip("- ").strip() not in
+                 ("无", "无。", "N/A", "—", "-")]
+    if substance and not has_link and inf.exists():
+        findings.append(Finding(
+            level="ERROR", code="SIS-002", doc_rel=status_rel, line=0,
+            message=(f"状态面待办段有 {len(substance)} 行实质内容，但未出现指向 {iss_name} 的指针"
+                     f"（R27：摘要之后必须指向台账）")))
+
+    # ---- 台账：待办条目计数 + 编号唯一
+    counts, ids = 0, []
+    if inf.exists():
+        try:
+            itext = inf.read_text(encoding="utf-8")
+        except OSError as e:
+            itext = ""
+            findings.append(Finding(level="ERROR", code="SIS-READ", doc_rel=issues_rel, line=0,
+                                    message=f"台账不可读：{e}"))
+        isec = ""
+        for i, line in enumerate(itext.splitlines(), 1):
+            if line.startswith("## "):
+                isec = "open" if ("阻塞" in line or "待办" in line) else ""
+                continue
+            if not line.startswith("|") or set(line) <= {"|", "-", " ", ":"}:
+                continue
+            if "问题" in line and "来源" in line:
+                continue  # 表头
+            m = re.match(r"^\|\s*([A-Za-z]{1,3}-?\d+)\s*\|", line)
+            if m:
+                ids.append((m.group(1), i))
+            if isec == "open":
+                counts += 1
+        seen: dict[str, int] = {}
+        for _id, i in ids:
+            if _id in seen:
+                findings.append(Finding(
+                    level="ERROR", code="SIS-005", doc_rel=issues_rel, line=i,
+                    message=f"台账条目编号重复：{_id}（另见第 {seen[_id]} 行）"))
+            else:
+                seen[_id] = i
+
+    # SIS-004 计数一致（台账变动后须回刷状态面摘要数字）
+    if declared is not None and inf.exists() and declared != counts:
+        findings.append(Finding(
+            level="WARNING", code="SIS-004", doc_rel=status_rel, line=0,
+            message=(f"状态面声明「共 {declared} 条」与台账 🟡+🔴 实际 {counts} 条不一致"
+                     f"（R27：台账变动后须回刷状态面摘要数字）")))
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# 计划文档结构闸（W2，plan_doc_structure / category PLAN）
+# ═══════════════════════════════════════════════════════════
+
+
+def _script_side_wiring_constants() -> Optional[Path]:
+    """常量定位第②顺位：从本脚本位置向上找 templates/review-gate/wiring-constants.json。
+
+    独立成函数便于测试 patch（fail-closed 用例需屏蔽仓库真源兜底）。
+    """
+    d = Path(__file__).resolve().parent
+    while True:
+        cand = d / "templates" / "review-gate" / "wiring-constants.json"
+        if cand.is_file():
+            return cand
+        parent = d.parent
+        if parent == d:
+            return None
+        d = parent
+
+
+def load_plan_doc_constants(project_dir: Optional[Path]) -> tuple[Optional[dict], str]:
+    """读取 plan_doc 常量（单一真源 wiring-constants.json，脚本内不硬编码同名常量）。
+
+    定位顺序：① <project_dir>/.governance/wiring-constants.json
+              ② 从本脚本位置向上 templates/review-gate/wiring-constants.json
+    返回 (plan_doc, "") = 成功；(None, 原因) = fail-closed：
+    两处都无 plan_doc 节 / JSON 解析异常一律报红，禁静默跳过。
+    """
+    candidates: list[Path] = []
+    if project_dir is not None:
+        candidates.append(Path(project_dir) / ".governance" / "wiring-constants.json")
+    fallback = _script_side_wiring_constants()
+    if fallback is not None:
+        candidates.append(fallback)
+    tried = " → ".join(str(c) for c in candidates) or "（无候选）"
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+            return None, f"wiring-constants.json 解析异常（fail-closed）：{cand}（{e}）"
+        if isinstance(data, dict) and isinstance(data.get("plan_doc"), dict) \
+                and data["plan_doc"]:
+            return data["plan_doc"], ""
+        # 文件存在但无 plan_doc 节 → 继续尝试下一顺位
+    return None, ("两处 wiring-constants.json 均缺失或无 plan_doc 节（fail-closed）："
+                  + tried)
+
+
+def _compile_plan_doc_constants(plan: dict) -> tuple[Optional[dict], str]:
+    """校验 plan_doc 常量契约并编译正则；结构/类型/正则异常 → fail-closed。"""
+    try:
+        markers = plan["marker_sections"]
+        q_range = plan["q_range"]
+        q_pat = plan["q_item_regex"]
+        verdict_pat = plan["verdict_regex"]
+        evidence_pat = plan["evidence_regex"]
+        forbidden = plan["forbidden_literal"]
+        review_field = plan["review_field"]
+        if (not isinstance(markers, list) or not markers
+                or not all(isinstance(m, str) and m for m in markers)):
+            raise ValueError(f"marker_sections 须为非空字符串列表: {markers!r}")
+        if (not isinstance(q_range, list) or len(q_range) != 2
+                or not all(isinstance(x, int) for x in q_range)
+                or q_range[0] > q_range[1]):
+            raise ValueError(f"q_range 须为 [lo, hi] 整数对: {q_range!r}")
+        if not isinstance(forbidden, str) or not forbidden:
+            raise ValueError(f"forbidden_literal 须为非空字符串: {forbidden!r}")
+        if (not isinstance(review_field, dict)
+                or not isinstance(review_field.get("key"), str)
+                or not isinstance(review_field.get("values"), list)
+                or not review_field.get("key")
+                or not all(isinstance(v, str) for v in review_field["values"])):
+            raise ValueError(f"review_field 须为 {{key: str, values: [str]}}: {review_field!r}")
+        compiled = {
+            "q_item": re.compile(q_pat),
+            "verdict": re.compile(verdict_pat),
+            "evidence": re.compile(evidence_pat),
+        }
+    except (KeyError, TypeError, ValueError, re.error) as e:
+        return None, f"plan_doc 常量契约非法（fail-closed）：{e}"
+    legacy = plan.get("legacy_exempt", [])
+    if not isinstance(legacy, list) or not all(isinstance(x, str) for x in legacy):
+        return None, f"legacy_exempt 须为字符串列表（可选键）: {legacy!r}"
+    ep = plan.get("execution_plan")
+    ep_compiled = None
+    if ep is not None:
+        try:
+            if (not isinstance(ep, dict)
+                    or not isinstance(ep.get("plan_kind_key"), str)
+                    or not isinstance(ep.get("plan_kind_value"), str)
+                    or not isinstance(ep.get("facet_markers"), list)
+                    or not ep["facet_markers"]
+                    or not all(isinstance(m, str) and m for m in ep["facet_markers"])
+                    or not isinstance(ep.get("test_classes"), list)
+                    or not ep["test_classes"]
+                    or not all(isinstance(t, str) and t for t in ep["test_classes"])
+                    or not isinstance(ep.get("impact_questions"), list)
+                    or not ep["impact_questions"]
+                    or not all(isinstance(t, str) and t for t in ep["impact_questions"])
+                    or not isinstance(ep.get("tdd_anchor"), str)
+                    or not ep["tdd_anchor"]):
+                raise ValueError(f"execution_plan 结构非法: {ep!r}")
+            ep_compiled = {
+                "plan_kind_key": ep["plan_kind_key"],
+                "plan_kind_value": ep["plan_kind_value"],
+                "facet_markers": list(ep["facet_markers"]),
+                "test_classes": list(ep["test_classes"]),
+                "impact_questions": list(ep["impact_questions"]),
+                "tdd_anchor": ep["tdd_anchor"],
+                "evidence": re.compile(ep.get(
+                    "evidence_regex", r"(依据|指针)：[^\n]*:\d{1,4}")),
+            }
+        except (TypeError, ValueError, re.error) as e:
+            return None, f"execution_plan 常量契约非法（fail-closed）：{e}"
+    return {
+        "markers": markers,
+        "q_range": (int(q_range[0]), int(q_range[1])),
+        "forbidden": forbidden,
+        "review_key": review_field["key"],
+        "review_values": review_field["values"],
+        "re": compiled,
+        "legacy_exempt": legacy,
+        "execution_plan": ep_compiled,
+    }, ""
+
+
+def _script_side_plan_suite_constants() -> Optional[Path]:
+    """suite 常量定位第②顺位：从本脚本位置向上找
+    templates/review-gate/plan-suite.constants.json。
+
+    独立成函数便于测试 patch（fail-closed 用例需屏蔽仓库真源兜底）。
+    """
+    d = Path(__file__).resolve().parent
+    while True:
+        cand = d / "templates" / "review-gate" / "plan-suite.constants.json"
+        if cand.is_file():
+            return cand
+        parent = d.parent
+        if parent == d:
+            return None
+        d = parent
+
+
+def load_plan_suite_constants(project_dir: Optional[Path]) -> tuple[Optional[dict], str]:
+    """读取大规划分层 suite 常量（plan-suite.constants.json，W4）。
+
+    与 wiring-constants.json **刻意分离**（plan-suite.constants.json 独立文件 =
+    不改已同步真源，避免维度3 跨仓漂移；W6 项目侧推广时再并入 plan_doc 节）。
+
+    定位顺序：① <project_dir>/.governance/plan-suite.constants.json
+              ② 从本脚本位置向上 templates/review-gate/plan-suite.constants.json
+    返回 (suite, "") = 成功；(None, 原因) = fail-closed：文件缺失 / JSON 损坏 /
+    关键节缺失一律报红，禁静默跳过。
+    """
+    candidates: list[Path] = []
+    if project_dir is not None:
+        candidates.append(Path(project_dir) / ".governance" / "plan-suite.constants.json")
+    fallback = _script_side_plan_suite_constants()
+    if fallback is not None:
+        candidates.append(fallback)
+    tried = " → ".join(str(c) for c in candidates) or "（无候选）"
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+            return None, f"plan-suite.constants.json 解析异常（fail-closed）：{cand}（{e}）"
+        if isinstance(data, dict) and isinstance(data.get("sections"), dict) \
+                and isinstance(data.get("task_types"), dict) and data["task_types"]:
+            return data, ""
+        # 文件存在但关键节缺失 → 继续尝试下一顺位
+    return None, ("两处 plan-suite.constants.json 均缺失或缺 sections/task_types 节"
+                  "（fail-closed）：" + tried)
+
+
+def _compile_plan_suite_constants(suite: dict) -> tuple[Optional[dict], str]:
+    """校验 suite 常量契约并编译正则；结构/类型/正则异常 → fail-closed。"""
+    try:
+        sections = suite["sections"]
+        task_types = suite["task_types"]
+        if (not isinstance(sections, dict)
+                or not all(isinstance(sections.get(k), str) and sections.get(k)
+                           for k in ("decisions", "merge", "inherit"))):
+            raise ValueError(f"sections 须含 decisions/merge/inherit 非空字符串: {sections!r}")
+        if not isinstance(task_types, dict) or "default" not in task_types:
+            raise ValueError(f"task_types 须为含 default 键的对象: {task_types!r}")
+        for key, vals in task_types.items():
+            if (not isinstance(key, str) or not isinstance(vals, list) or not vals
+                    or not all(isinstance(x, int) and not isinstance(x, bool) for x in vals)):
+                raise ValueError(f"task_types[{key!r}] 须为非空整数列表: {vals!r}")
+        compiled = {
+            "decision_row": re.compile(suite["decision_row_regex"]),
+            "inherit_ref": re.compile(suite["inherit_ref_regex"]),
+        }
+    except (KeyError, TypeError, ValueError, re.error) as e:
+        return None, f"plan-suite 常量契约非法（fail-closed）：{e}"
+    return {"sections": sections, "task_types": task_types, "re": compiled}, ""
+
+
+def _load_suite(project_dir: Optional[Path]) -> tuple[Optional[dict], str]:
+    """suite 常量一步加载（读取 + 契约编译），结构闸与层级闸共用。"""
+    data, err = load_plan_suite_constants(project_dir)
+    if data is None:
+        return None, err
+    return _compile_plan_suite_constants(data)
+
+
+def _section_body(lines: list[str], heading: str) -> Optional[tuple[int, list[str]]]:
+    """取节体：标题行（startswith，允许标题带后缀）至下一个同级 `## ` 标题前。
+
+    返回 (标题行号, 节体行列表)；无此节返回 None。
+    """
+    start = None
+    for i, ln in enumerate(lines):
+        if ln.strip().startswith(heading):
+            start = i
+            break
+    if start is None:
+        return None
+    body: list[str] = []
+    for j in range(start + 1, len(lines)):
+        if lines[j].strip().startswith("## "):
+            break
+        body.append(lines[j])
+    return start + 1, body
+
+
+def _is_suite_member(doc, inherit_heading: Optional[str]) -> bool:
+    """批次成员判定（结构闸与层级闸共用，W4 契约 §2）：
+    frontmatter 有 `task_type` 键，**或**正文含继承节标题。"""
+    if doc.frontmatter and "task_type" in doc.frontmatter:
+        return True
+    if not inherit_heading:
+        return False
+    return any(ln.strip().startswith(inherit_heading)
+               for ln in doc.raw.split("\n"))
+
+
+_MD_LINK_TARGET_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+_MD_BARE_PATH_RE = re.compile(r"[A-Za-z0-9_.\-/]+\.md")
+
+
+def _merge_md_refs(body: list[str]) -> list[tuple[int, str]]:
+    """合流节内引用的 .md 相对路径：markdown 链接目标 + 裸路径 token。
+
+    返回 [(节体内行号偏移, 目标)]；跳过 URL / 绝对路径 / 带 fragment 的锚段。
+    """
+    refs: list[tuple[int, str]] = []
+    for off, ln in enumerate(body):
+        seen: set[str] = set()
+        targets = [m.group(1) for m in _MD_LINK_TARGET_RE.finditer(ln)]
+        rest = _MD_LINK_TARGET_RE.sub(" ", ln)
+        targets.extend(m.group(0) for m in _MD_BARE_PATH_RE.finditer(rest))
+        for t in targets:
+            t = t.split("#", 1)[0].strip().strip("`").rstrip(".,;，。")
+            if not t or t in seen:
+                continue
+            if "://" in t or t.startswith(("mailto:", "/", "#")):
+                continue
+            if not t.endswith(".md"):
+                continue
+            seen.add(t)
+            refs.append((off, t))
+    return refs
+
+
+def _merge_ref_exists(doc, ref: str, project_dir: Optional[Path]) -> bool:
+    """合流引用存在性：相对**文档所在目录**或**项目根**解析（两种书写习惯都认）。"""
+    if (Path(doc.path).parent / ref).exists():
+        return True
+    if project_dir is not None and (Path(project_dir) / ref).exists():
+        return True
+    return False
+
+
+def check_plan_doc_hierarchy(index: DocIndex, config: dict,
+                             project_dir: Optional[Path] = None) -> list[Finding]:
+    """大规划分层机检（W4 plan_doc_hierarchy / category PLAN）。
+
+    常量读自 plan-suite.constants.json（定位顺序见 load_plan_suite_constants），
+    缺失/坏 JSON/契约非法 → fail-closed 报 PLAN-HIER-CONSTANTS ERROR。
+    规则（违规全 ERROR）：
+      1. 决策定义行（decision_row_regex 于 decisions 节内）批次内 ID 唯一
+         → 重复 PLAN-HIER-DUP；
+      2. 继承引用（inherit_ref_regex）必须有对应定义 → 断链 PLAN-HIER-B5；
+      3. 含 decisions 节的文档必须含 merge 节 → PLAN-HIER-MERGE；
+         merge 节内 .md 相对路径必须存在 → PLAN-HIER-MERGE-REF；
+      4. 批次成员 frontmatter 必须有 task_type 且 ∈ task_types 键集
+         → PLAN-HIER-TTYPE。
+    """
+    suite, err = _load_suite(project_dir)
+    if suite is None:
+        return [Finding(
+            level="ERROR", code="PLAN-HIER-CONSTANTS", doc_rel="", line=0, message=err,
+            fix_hint="补齐 <project_dir>/.governance/plan-suite.constants.json"
+                     "（真源 templates/review-gate/plan-suite.constants.json）")]
+
+    findings: list[Finding] = []
+    sec_decisions = suite["sections"]["decisions"]
+    sec_merge = suite["sections"]["merge"]
+    row_re = suite["re"]["decision_row"]
+    inherit_re = suite["re"]["inherit_ref"]
+
+    # ① 决策定义收集 + 批次内唯一性
+    defined: dict[str, tuple[str, int]] = {}
+    has_decisions: set[str] = set()
+    merge_bodies: dict[str, tuple[int, list[str]]] = {}
+    for doc in index.docs:
+        lines = doc.raw.split("\n")
+        dec = _section_body(lines, sec_decisions)
+        if dec is not None:
+            has_decisions.add(doc.rel_path)
+            hline, body = dec
+            for off, ln in enumerate(body):
+                m = row_re.match(ln)
+                if not m:
+                    continue
+                did = m.group(1)
+                line_no = hline + 1 + off
+                if did in defined:
+                    first_rel, first_line = defined[did]
+                    findings.append(Finding(
+                        level="ERROR", code="PLAN-HIER-DUP", doc_rel=doc.rel_path,
+                        line=line_no,
+                        message=(f"规划层决策 {did} 定义重复（另见 {first_rel}:{first_line}）"
+                                 f"——批次内决策 ID 必须唯一")))
+                else:
+                    defined[did] = (doc.rel_path, line_no)
+        merge = _section_body(lines, sec_merge)
+        if merge is not None:
+            merge_bodies[doc.rel_path] = merge
+
+    # ② 继承引用断链（B5 指标）
+    for doc in index.docs:
+        for i, ln in enumerate(doc.raw.split("\n"), 1):
+            for m in inherit_re.finditer(ln):
+                did = m.group(1)
+                if did not in defined:
+                    findings.append(Finding(
+                        level="ERROR", code="PLAN-HIER-B5", doc_rel=doc.rel_path, line=i,
+                        message=(f"继承引用 {did} 无对应规划层决策定义（B5 继承断链）"
+                                 f"——批次内已定义：{sorted(defined) or '（无）'}")))
+
+    # ③ 合流节存在性 + 节内 .md 相对路径存在性
+    for doc in index.docs:
+        if doc.rel_path not in has_decisions:
+            continue
+        if doc.rel_path not in merge_bodies:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-HIER-MERGE", doc_rel=doc.rel_path, line=1,
+                message=(f"含「{sec_decisions}」的文档必须含「{sec_merge}」节"
+                         f"——合流对账缺失")))
+            continue
+        hline, body = merge_bodies[doc.rel_path]
+        for off, ref in _merge_md_refs(body):
+            if not _merge_ref_exists(doc, ref, project_dir):
+                findings.append(Finding(
+                    level="ERROR", code="PLAN-HIER-MERGE-REF", doc_rel=doc.rel_path,
+                    line=hline + 1 + off,
+                    message=f"合流对账引用的相对路径不存在：{ref}"))
+
+    # ④ 批次成员 task_type 必须存在且在键集内
+    for doc in index.docs:
+        if not _is_suite_member(doc, suite["sections"]["inherit"]):
+            continue
+        tt = (doc.frontmatter or {}).get("task_type")
+        if not isinstance(tt, str) or tt not in suite["task_types"]:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-HIER-TTYPE", doc_rel=doc.rel_path,
+                line=doc.fm_start or 1,
+                message=(f"批次成员缺/非法 task_type：{tt!r}"
+                         f"（须 ∈ {sorted(suite['task_types'])}）")))
+    return findings
+
+
+def _marker_match(line: str, marker: str) -> bool:
+    """节标题匹配：精确前缀，或带编号前缀（如「## 5. 拷问摘要（…）」）。"""
+    s = line.strip()
+    if s.startswith(marker):
+        return True
+    body = marker.lstrip("#").strip()
+    return bool(re.match(rf"^##\s*\d+[\.、]\s*{re.escape(body)}", s))
+
+
+def _section_lines(lines: list[str], marker: str, *,
+                   include_heading: bool = True) -> list[str]:
+    """取 marker 节内容（自标题行至下一 ## 节）；找不到返回空列表。
+
+    include_heading=False 时剥离标题行——锚点若嵌在节名（如「测试设计（TDD）」）
+    不得被正文校验误命中（DOC-056 P1-2）。
+    """
+    for i, ln in enumerate(lines):
+        if _marker_match(ln, marker):
+            body = [] if not include_heading else [ln]
+            for ln2 in lines[i + 1:]:
+                if ln2.startswith("## "):
+                    break
+                body.append(ln2)
+            return body
+    return []
+
+
+def _plan_kind_value(fm: dict, ep: Optional[dict]) -> Optional[str]:
+    """归一读取 plan_kind 声明（plan_kind / plan-kind 双拼写，P1-1 防 fail-open）。"""
+    keys = ["plan_kind", "plan-kind"]
+    if ep and isinstance(ep.get("plan_kind_key"), str):
+        keys = [ep["plan_kind_key"], *keys]
+    for k in keys:
+        v = fm.get(k)
+        if v is not None:
+            return v
+    return None
+
+
+def _impact_topic(line: str, all_qs: list[str]) -> Optional[int]:
+    """该行作为影响锚点归属的问下标；非锚点 / 多问共享标题 → None。
+
+    统一独占语义（四审 P1-α/β 同族）：
+    - 标题：**恰好**命中一问才是锚（多问共享标题不是任一问的锚）；
+    - 正文：行首主题以某问词开头才是锚（句中否定/顺带「不影响上游」不算；
+      同行其他问词只算内容，不杀锚）。复合词（上下游连写）不认。
+    """
+    s = line.strip()
+    found = [qi for qi, q in enumerate(all_qs) if q in s]
+    if s.startswith("#"):
+        return found[0] if len(found) == 1 else None
+    body = re.sub(r"^[\s*\-•\d.、)]+", "", s)
+    for qi, q in enumerate(all_qs):
+        if not body.startswith(q):
+            continue
+        rest = body[len(q):].lstrip("、,，和与及/")
+        if any(rest.startswith(oq) for oq in all_qs if oq != q):
+            continue  # 上下游连写 / 上游、下游、波及 共享导语
+        return qi
+    return None
+
+
+def _check_execution_plan_facets(doc, ep: dict) -> list[Finding]:
+    """DOC-056 七面执行计划节校验（仅 plan_kind: execution-plan 文档）。
+
+    1. facet_markers 各节均存在（PLAN-EP-FACET）；
+    2. 测试设计节含 test_classes 各词（PLAN-EP-TEST-CLASS）与
+       tdd_anchor（标题行除外，PLAN-EP-TDD）；
+    3. 影响调查节含 impact_questions 各词（PLAN-EP-IMPACT）且
+       **逐问**至少一条 evidence_regex 指针（PLAN-EP-IMPACT-EVIDENCE）。
+    """
+    findings: list[Finding] = []
+    lines = doc.raw.split("\n")
+    fm = doc.frontmatter or {}
+    if _plan_kind_value(fm, ep) != ep["plan_kind_value"]:
+        return findings
+    sections: dict[str, list[str]] = {}
+    for marker in ep["facet_markers"]:
+        body = _section_lines(lines, marker)
+        if not body:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-EP-FACET", doc_rel=doc.rel_path, line=1,
+                message=f"execution-plan 缺七面节「{marker}」"))
+        else:
+            sections[marker] = body
+            # 空节（仅标题）不算作答（P2：抽象/接缝空心绿）
+            content = _section_lines(lines, marker, include_heading=False)
+            if not any(ln.strip() for ln in content):
+                findings.append(Finding(
+                    level="ERROR", code="PLAN-EP-FACET", doc_rel=doc.rel_path, line=1,
+                    message=f"execution-plan 节「{marker}」仅有标题无内容"))
+    test_markers = [m for m in ep["facet_markers"] if "测试设计" in m]
+    for tm in test_markers:
+        # 标题剥除：节名里的 TDD 不算正文锚（P1-2）
+        body = "\n".join(_section_lines(lines, tm, include_heading=False))
+        for cls in ep["test_classes"]:
+            if cls not in body:
+                findings.append(Finding(
+                    level="ERROR", code="PLAN-EP-TEST-CLASS", doc_rel=doc.rel_path, line=1,
+                    message=f"测试设计节缺「{cls}」类用例（正常/边界/异常三类齐全）"))
+        if ep["tdd_anchor"] not in body:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-EP-TDD", doc_rel=doc.rel_path, line=1,
+                message=f"测试设计节正文缺「{ep['tdd_anchor']}」锚（标题不算；须给出红→绿步骤序）"))
+    impact_markers = [m for m in ep["facet_markers"] if "影响" in m]
+    for im in impact_markers:
+        body_lines = _section_lines(lines, im, include_heading=False)
+        all_qs = ep["impact_questions"]
+        # 锚点窗口只看边界行主题；节内他问词不截断（P1-α）；多问标题不是锚（P1-β）
+        anchors: list[tuple[int, int]] = []
+        for j, ln in enumerate(body_lines):
+            qi = _impact_topic(ln, all_qs)
+            if qi is not None:
+                anchors.append((j, qi))
+        anchors.sort()
+        for qi, q in enumerate(all_qs):
+            starts = [j for j, qj in anchors if qj == qi]
+            if not starts:
+                findings.append(Finding(
+                    level="ERROR", code="PLAN-EP-IMPACT", doc_rel=doc.rel_path, line=1,
+                    message=f"影响调查节缺「{q}」问锚点（标题恰一问或行首主题；共享标题/导语不算）"))
+                continue
+            j0 = starts[0]
+            later = [j for j, qj in anchors if j > j0 and qj != qi]
+            nxt = min(later, default=len(body_lines))
+            window = "\n".join(body_lines[j0:nxt])
+            if not ep["evidence"].search(window):
+                findings.append(Finding(
+                    level="ERROR", code="PLAN-EP-IMPACT-EVIDENCE", doc_rel=doc.rel_path, line=1,
+                    message=f"影响调查「{q}」问缺 file:line 依据指针（无依据=未调查）"))
+    return findings
+
+
+def _check_one_plan_doc(doc, c: dict,
+                        required_qs: Optional[set[int]] = None) -> list[Finding]:
+    """对单个文档执行 plan_doc_structure 五项校验。
+
+    required_qs=None → 必答集 = q_range 全集（非批次成员，行为同 W2）；
+    required_qs=set → 必答集 = task_type 预筛子集（W4 批次成员子集拷问）。
+    DOC-056：plan-kind=execution-plan 时叠加七面节校验。
+    """
+    findings: list[Finding] = []
+    lines = doc.raw.split("\n")
+    q_re = c["re"]["q_item"]
+
+    # ① 标记节：marker_sections 每节都必须存在
+    for marker in c["markers"]:
+        # 前缀匹配：真实文档节标题常带后缀（如「## 接线对账表（wiring-audit v2…）」）
+        if not any(_marker_match(ln, marker) for ln in lines):
+            findings.append(Finding(
+                level="ERROR", code="PLAN-MARKER", doc_rel=doc.rel_path, line=1,
+                message=f"缺少标记节「{marker}」"))
+
+    # ② 判定块切分：Q 行起至下一 Q 行前（同行式与缩进子项式两种依据形态均在块内）
+    blocks: dict[int, list[str]] = {}
+    start_line: dict[int, int] = {}
+    current: Optional[int] = None
+    for i, ln in enumerate(lines, 1):
+        m = q_re.match(ln)
+        if m:
+            try:
+                current = int(m.group(1))
+            except (TypeError, ValueError):
+                current = None
+                continue
+            start_line.setdefault(current, i)
+            blocks.setdefault(current, [])
+        if current is not None:
+            blocks[current].append(ln)
+
+    lo, hi = c["q_range"]
+    if required_qs is None:
+        qs = list(range(lo, hi + 1))
+        scope_desc = f"q_range {lo}-{hi}"
+    else:
+        qs = sorted(required_qs)
+        scope_desc = "task_type 必答子集"
+    verdict_re = c["re"]["verdict"]
+    evidence_re = c["re"]["evidence"]
+    for q in qs:
+        block = blocks.get(q)
+        if not block:
+            prev = [ln for qq, ln in start_line.items() if qq < q]
+            findings.append(Finding(
+                level="ERROR", code="PLAN-Q-MISSING", doc_rel=doc.rel_path,
+                line=max(prev) if prev else 1,
+                message=f"缺 Q{q} 条目（{scope_desc} 内每条必填）"))
+            continue
+        block_text = "\n".join(block)
+        if not verdict_re.search(block_text):
+            # 块内有「判定」却匹配不上合法词 = 判定词非法；完全无判定 = 缺失
+            illegal = "判定" in block_text
+            findings.append(Finding(
+                level="ERROR", code="PLAN-Q-VERDICT", doc_rel=doc.rel_path,
+                line=start_line.get(q, 1),
+                message=(f"Q{q} 判定词非法（须匹配「判定：适用/不适用」）" if illegal
+                         else f"Q{q} 缺判定（判定块内无「判定：适用/不适用」）")))
+        if not evidence_re.search(block_text):
+            findings.append(Finding(
+                level="ERROR", code="PLAN-Q-EVIDENCE", doc_rel=doc.rel_path,
+                line=start_line.get(q, 1),
+                message=f"Q{q} 依据缺 file:line（须匹配「依据：<路径>:<行号>」）"))
+
+    # ③ 禁 forbidden_literal —— 仅作用于 marker 节内（对账表/拷问摘要）；
+    # 节外元讨论（如 C 条款描述「对账表无待定」本身）不构成违规。
+    forbidden = c["forbidden"]
+    section_lines: set[int] = set()
+    for marker in c["markers"]:
+        try:
+            start = next(i for i, ln in enumerate(lines, 1)
+                         if _marker_match(lines[i - 1], marker))
+        except StopIteration:
+            continue
+        for i in range(start, len(lines) + 1):
+            if i > start and lines[i - 1].startswith("## "):
+                break
+            section_lines.add(i)
+    for i, ln in enumerate(lines, 1):
+        if i in section_lines and forbidden in ln:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-FORBIDDEN", doc_rel=doc.rel_path, line=i,
+                message=f"marker 节内禁用字面量「{forbidden}」",
+                fix_hint="完成该项并给出判定与依据后再提交"))
+            break
+
+    # ④ frontmatter 声明了 review 键则值须在枚举内（存在性不强制，未声明由另一路口径管）
+    key, allowed = c["review_key"], c["review_values"]
+    if doc.frontmatter and key in doc.frontmatter:
+        val = doc.frontmatter[key]
+        if not isinstance(val, str) or val not in allowed:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-REVIEW-ENUM", doc_rel=doc.rel_path,
+                line=doc.fm_start or 1,
+                message=f"frontmatter {key}={val!r} 不在允许值 {allowed}"))
+    return findings
+
+
+def check_plan_doc_structure(index: DocIndex, config: dict,
+                             project_dir: Optional[Path] = None) -> list[Finding]:
+    """计划文档结构闸（W2 plan_doc_structure；W4 增批次成员子集拷问）。
+
+    常量读自 wiring-constants.json 的 plan_doc 节（定位顺序见
+    load_plan_doc_constants），不硬编码。对每个受检 md（扫描命中）校验：
+      1. marker_sections 各节均存在；
+      2. 必答 Q 存在、判定词合法（适用/不适用）、依据含 file:line
+         ——非成员 = q_range 全集；批次成员（W4 契约 §2）= task_types 子集
+         （缺 task_type 用 default），子集无法解析 fail-closed 报红；
+      3. 全文无 forbidden_literal；
+      4. frontmatter 若声明 review 键则值在枚举内；
+      5. wiring 常量缺失/解析异常/契约非法一律 fail-closed 报 ERROR。
+    违规全部为 ERROR Finding。
+    """
+    plan, err = load_plan_doc_constants(project_dir)
+    if plan is None:
+        return [Finding(
+            level="ERROR", code="PLAN-CONSTANTS", doc_rel="", line=0, message=err,
+            fix_hint="补齐 <project_dir>/.governance/wiring-constants.json 的 plan_doc 节"
+                     "（真源 templates/review-gate/wiring-constants.json）")]
+    constants, err = _compile_plan_doc_constants(plan)
+    if constants is None:
+        return [Finding(
+            level="ERROR", code="PLAN-CONSTANTS", doc_rel="", line=0, message=err,
+            fix_hint="修复 wiring-constants.json 的 plan_doc 节")]
+    # suite 常量（W4 子集）：缺失不单独报红（不影响非成员/无 suite 依赖的路径）；
+    # 仅当受检文档是批次成员、必答子集无法解析时 fail-closed（下方逐文档判定）。
+    suite, suite_err = _load_suite(project_dir)
+    findings: list[Finding] = []
+    markers = constants["markers"]
+    review_key = constants["review_key"]
+    inherit_heading = suite["sections"]["inherit"] if suite else None
+    for doc in index.docs:
+        # DOC-056：plan_kind 声明**独立触发**七面闸（不依赖 review 键 / plan-doc 锚 /
+        # type——否则无档位声明的 execution-plan 可静默逃闸，三审 P1-1）
+        fm = doc.frontmatter or {}
+        kind = _plan_kind_value(fm, constants.get("execution_plan"))
+        if kind is not None:
+            ep = constants.get("execution_plan")
+            if ep is None:
+                # 仅默认声明值 fail-closed；自定义 kind 无常量时不误伤（四审 P2 E1）
+                if kind == "execution-plan":
+                    findings.append(Finding(
+                        level="ERROR", code="PLAN-CONSTANTS", doc_rel=doc.rel_path, line=1,
+                        message="文档声明 plan_kind: execution-plan 但 plan_doc.execution_plan 常量缺失（fail-closed）",
+                        fix_hint="在 wiring-constants.json plan_doc.execution_plan 补齐七面/三类/影响配置"))
+            elif kind == ep["plan_kind_value"]:
+                findings.extend(_check_execution_plan_facets(doc, ep))
+        # 候选判定 = 显式身份信号：frontmatter review 档位键，或版本锚
+        # <!-- plan-doc: v1 -->。仅含 marker 节但无声明 = 规则生效前的历史
+        # 规划文档，按 DOC-041 §4#2「在途不追溯」跳过（W2 集成实测：全仓
+        # 扫描 644 误伤 + 历史文档 2026-09-26 老 Q 格式误伤，两度修正后口径）。
+        is_candidate = (
+            (doc.frontmatter is not None and review_key in doc.frontmatter)
+            or "plan-doc:" in doc.raw
+        )
+        # PLAN-UNDECLARED：docs/plans 下的新规划文档必须显式声明（review
+        # 键或 plan-doc 锚）——否则「省略声明」即可逃出闸（2026-10-09 体检
+        # #1）。规则生效前的存量文档在 wiring-constants plan_doc.legacy_exempt
+        # 具名豁免（豁免有名有姓，新增不授）。
+        rel = doc.rel_path.replace("\\", "/")
+        if rel.startswith("docs/plans/") and rel.endswith(".md"):
+            fm_type = (doc.frontmatter or {}).get("type")
+            # 仅约束施工依据型（type: proposal）；无 frontmatter 无法分类也纳入；
+            # report/analysis 等记录类不属规划队列（体检#1：按类型豁免而非按目录一刀切）
+            in_plan_queue = (fm_type == "proposal") or (not fm_type)
+            declared = (
+                (doc.frontmatter is not None and review_key in doc.frontmatter)
+                or "plan-doc:" in doc.raw
+            )
+            base = rel.rsplit("/", 1)[-1]
+            if in_plan_queue and not declared and base not in constants.get("legacy_exempt", []):
+                findings.append(Finding(
+                    level="ERROR", code="PLAN-UNDECLARED", doc_rel=doc.rel_path,
+                    line=1,
+                    message="docs/plans 规划文档未声明档位（缺 frontmatter review 键或 plan-doc 版本锚）",
+                    fix_hint="按 DOC-GOV-001 §十 自判档位并写 review: none|light|full；"
+                             "规则前存量文档列入 plan_doc.legacy_exempt"))
+                continue  # 未声明即退出后续格子检查（先声明，再谈结构）
+        if not is_candidate:
+            continue
+        # W4 批次成员 → 必答 Q 集 = task_types 子集（无法解析 fail-closed）
+        if not _is_suite_member(doc, inherit_heading):
+            findings.extend(_check_one_plan_doc(doc, constants))
+            continue
+        if suite is None:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-HIER-CONSTANTS", doc_rel=doc.rel_path, line=1,
+                message=(f"批次成员必答 Q 子集无法解析（suite 常量 fail-closed）：{suite_err}"),
+                fix_hint="补齐 plan-suite.constants.json"
+                         "（真源 templates/review-gate/plan-suite.constants.json）"))
+            continue
+        tt = (doc.frontmatter or {}).get("task_type")
+        if tt is None:
+            tt = "default"  # 契约 §4：缺 task_type 用 default 子集
+        if not isinstance(tt, str) or tt not in suite["task_types"]:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-HIER-TTYPE", doc_rel=doc.rel_path,
+                line=doc.fm_start or 1,
+                message=(f"批次成员 task_type={tt!r} 非法，必答子集无法解析"
+                         f"（fail-closed，键集 {sorted(suite['task_types'])}）")))
+            continue
+        findings.extend(_check_one_plan_doc(
+            doc, constants, required_qs=set(suite["task_types"][tt])))
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# 评审记录首尾裸判定（W5-G2，review_verdict_head_tail / category REVIEW）
+# ═══════════════════════════════════════════════════════════
+
+# 裸判定 token：PASS/FAIL 独立成词（两侧不接 ASCII 字母），行内可带「判定：」前缀
+_RVHT_TOKEN_RE = re.compile(r"(?<![A-Za-z])(PASS|FAIL)(?![A-Za-z])")
+
+
+def _rvht_in_scope(rel_path: str) -> bool:
+    """scope 选择器（规格真源：templates/review-gate/review-verdict-spec.md）。
+
+    - 相对路径限 `docs/`（规格对象 = 中央库 docs/ 下评审/复核记录类文档）；
+    - 文件名白名单：含「独立复核记录」/ 以 `review-` 开头 / 含 `divergent-review`
+      ——负例 `docs/archive/2026-10-09-生成与审查重构-独立复核记录.md` 是**后缀**形态，
+      故「独立复核记录」按包含判定（glob 前缀式会漏掉该负例）；`review-` 必须是
+      开头（否则 `proposal-review-discipline-rules.md` 会被误纳）；
+    - 显式排除：文件名含「审核」的规划文档（scope 反例照抄——
+      `docs/archive/2026-09-26-审核门禁断言佐证预检与复扫覆盖矩阵.md` 不得纳入）。
+    """
+    rel = rel_path.replace("\\", "/")
+    if not rel.startswith("docs/"):
+        return False
+    base = rel.rsplit("/", 1)[-1]
+    if "审核" in base:
+        return False
+    if "独立复核记录" in base:
+        return True
+    if base.startswith("review-"):
+        return True
+    if "divergent-review" in base:
+        return True
+    return False
+
+
+def check_review_verdict_head_tail(index: DocIndex, config: dict) -> list[Finding]:
+    """评审记录首尾裸判定（W5-G2 review_verdict_head_tail / category REVIEW）。
+
+    规格真源 templates/review-gate/review-verdict-spec.md：
+      ① 正文首个非空行含裸判定 token（PASS/FAIL 独立成词，可带「判定：」前缀）；
+      ② 正文末个非空行含裸判定 token；
+      ③ 首尾判定一致（同为 PASS 或同为 FAIL）。
+    判红三条件（均 ERROR）：缺首 RVHT-HEAD-MISSING / 缺尾 RVHT-TAIL-MISSING /
+    首尾不一致 RVHT-MISMATCH。scope = _rvht_in_scope（docs/ + 白名单 + 审核排除）。
+    行号直扫 raw（fm_end 之后逐行）：doc.body 经 lstrip 摘掉了 frontmatter 后的
+    空行，按 body 下标 + offset 回算会偏移——故不复用 lib 的 body 偏移惯例。
+    """
+    findings: list[Finding] = []
+    for doc in index.docs:
+        if not _rvht_in_scope(doc.rel_path):
+            continue
+        start = doc.fm_end if doc.fm_end else 0  # 1-based：正文自 start+1 起
+        raw_lines = doc.raw.split("\n")
+        non_empty = [(i, ln) for i, ln in enumerate(raw_lines, start=1)
+                     if i > start and ln.strip()]
+        if not non_empty:
+            # 边界：空/纯空白正文 = 首尾两条判红条件同时成立
+            findings.append(Finding(
+                level="ERROR", code="RVHT-HEAD-MISSING", doc_rel=doc.rel_path,
+                line=start + 1, message="正文为空，首行缺裸判定（PASS/FAIL）",
+                fix_hint="正文首行写「判定：PASS」或「判定：FAIL」"))
+            findings.append(Finding(
+                level="ERROR", code="RVHT-TAIL-MISSING", doc_rel=doc.rel_path,
+                line=start + 1, message="正文为空，末行缺裸判定（PASS/FAIL）",
+                fix_hint="正文末行输出裸判定（PASS/FAIL）"))
+            continue
+        head_no, head_text = non_empty[0]
+        tail_no, tail_text = non_empty[-1]
+        head_m = _RVHT_TOKEN_RE.search(head_text)
+        tail_m = _RVHT_TOKEN_RE.search(tail_text)
+        if head_m is None:
+            findings.append(Finding(
+                level="ERROR", code="RVHT-HEAD-MISSING", doc_rel=doc.rel_path,
+                line=head_no,
+                message=("正文首行缺裸判定 token（PASS/FAIL 独立成词，可带「判定：」前缀）："
+                         + head_text.strip()[:60]),
+                fix_hint="首行改为「判定：PASS」/「判定：FAIL」"))
+        if tail_m is None:
+            findings.append(Finding(
+                level="ERROR", code="RVHT-TAIL-MISSING", doc_rel=doc.rel_path,
+                line=tail_no,
+                message="正文末行缺裸判定 token（PASS/FAIL 独立成词）："
+                        + tail_text.strip()[:60],
+                fix_hint="末行输出裸判定（如「PASS」）"))
+        if head_m is not None and tail_m is not None \
+                and head_m.group(1) != tail_m.group(1):
+            findings.append(Finding(
+                level="ERROR", code="RVHT-MISMATCH", doc_rel=doc.rel_path,
+                line=head_no,
+                message=(f"首尾判定不一致：首行 {head_m.group(1)}（第 {head_no} 行）"
+                         f" vs 尾行 {tail_m.group(1)}（第 {tail_no} 行）"),
+                fix_hint="首尾统一为同一裸判定"))
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# 收件箱完整性闸（TK-0072/TK-0073，inbox_integrity / category INBOX）
+# ═══════════════════════════════════════════════════════════
+#
+# 两条机械判据（读面，不改状态机、不写盘）：
+#   D1/D2 重复 ID 与归档复活检测——活跃 `governance/inbox/tasks.jsonl`（含 archive
+#         终态面）全体的编号唯一性是 TK-0024「项目隔离序列」的结构性承诺；全仓
+#         此前无 inbox 重复 ID 判据（validate_no_duplicate_ids 只管 docs frontmatter），
+#         撞号静默存活时活跃与 archive 可各存一条同 ID 且零报红。
+#         同判据覆盖「复活」失效面：活跃行命中归档 ID 集合 = 归档终态被重新引入
+#         活跃段（stale worktree 携带归档前大账本合并的实测形态）。
+#   RG1/RG2 认领态回退检测——HEAD 认领（in-progress + owner）→ 工作树 pending
+#         无 owner 即报红。TK-0073 实测：pack 轨合并时 `git stash` 把流水线运行态
+#         移出工作树，窗口期账本对外说谎（已认领显示为可认领）。
+#
+# 处置口径（本检查只报红，不自动改数据）：回退是**运行态丢失事故**——正确出口是
+# 恢复认领态（`git log -S` 找回被 stash 的版本或重跑 claim），不是删掉这条发现。
+# 归档终态条目不会被误报（它们不在活跃文件内，见 _active_rows 读取口径）。
+#
+# 轮次修复 P1-1/P1-2：显式释放事件（released_*/escalated_*）豁免；认领回退腿的
+# 旧/新态必须同源（同取调用检出），避免同仓两分支跨检出比对造假红。
+
+_INBOX_REL = "governance/inbox/tasks.jsonl"
+
+
+def _git_text(project_dir: Path, *args: str) -> str | None:
+    """跑 git 取 stdout；非 0/异常/超时 → None（调用方 fail-closed 处置）。"""
+    try:
+        r = subprocess.run(["git", "-C", str(project_dir), *args],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _git_rows_at(project_dir: Path, spec: str) -> dict[str, dict] | None:
+    """`git show <spec>` 的行映射（id 归一）；取不到 → None（fail-closed）。"""
+    text = _git_text(project_dir, "show", spec)
+    if text is None:
+        return None
+    return _parse_jsonl_text(text)
+
+
+def _git_head_rows(project_dir: Path) -> dict[str, dict] | None:
+    """旧态（HEAD 全量内容）的活跃收件箱行；不可判定 → None。
+
+    **只取 HEAD 全量内容**（`git show HEAD:governance/inbox/tasks.jsonl`），不比
+    diff——diff 行文本解析对 hunk 截断/`---` 头敏感，实测出过「removal 行被
+    header 干扰」的假绿。新态由调用方按形态取（缺省 = 调用检出工作树内容，
+    `--staged` = 调用检出 index 内容），两者都是「条目按 id 归一后的全量映射」，
+    比较语义与 diff 无关。
+    """
+    return _git_rows_at(project_dir, f"HEAD:{_INBOX_REL}")
+
+
+def _worktree_inbox_rows(project_dir: Path) -> dict[str, dict]:
+    """调用检出**工作树**的活跃收件箱行（宽容解析；文件缺失/不可读 → {}）。"""
+    try:
+        text = (Path(project_dir) / _INBOX_REL).read_text(
+            encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return _parse_jsonl_text(text)
+
+
+def _staged_inbox_rows(project_dir: Path,
+                       head_rows: dict[str, dict]) -> tuple[dict[str, dict] | None, bool]:
+    """`--staged` 的新态 = **index 内容**（`git show :<rel>`）。
+
+    轮次修复 P2-2：此前 `--staged` 声称「HEAD ↔ index」却读工作树文件——名不
+    符实（工作树可能与 index 背离）。现按名实取 index：
+
+    - `git diff --cached --quiet` 为 0（无暂存差异）→ 新态 = HEAD（直接复用
+      `head_rows`），不可能有回退；
+    - 有暂存差异 → 解析 `git show :<rel>`；取不到 index 内容 → `(None, True)`
+      fail-closed（不静默放行）。
+
+    返回 (新态行映射, 是否不可判定)。
+    """
+    r = subprocess.run(["git", "-C", str(project_dir), "diff", "--cached",
+                        "--quiet", "--", _INBOX_REL],
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        return head_rows, False
+    rows = _git_rows_at(project_dir, f":{_INBOX_REL}")
+    if rows is None:
+        return None, True
+    return rows, False
+
+
+def _repo_root_of(project_dir: Path) -> Path:
+    """从 project_dir 向上找含 `governance/inbox/` 的仓根（找不到回落 project_dir）。
+
+    中央库 worktree 里 `governance/inbox/tasks.jsonl` 是受版本控制的文件，仓根即
+    项目根；部署到项目用时该目录不存在 ⇒ 调用方以 `tasks.jsonl` 存在性短路。
+    """
+    d = Path(project_dir).resolve()
+    for cand in (d, *d.parents):
+        if (cand / "governance" / "inbox" / "tasks.jsonl").is_file():
+            return cand
+    return d
+
+
+def _main_checkout_of(anchor: Path) -> Path | None:
+    """兼容包装：单一实现 = engines/lib/repo_locate.py（P1-1）。"""
+    try:
+        _root = str(Path(__file__).resolve().parents[3])
+        import sys as _sys
+        if _root not in _sys.path:
+            _sys.path.insert(0, _root)
+        from engines.lib.repo_locate import main_checkout_if_linked
+        return main_checkout_if_linked(anchor)
+    except ImportError:
+        pass
+    a = Path(anchor).resolve()
+    gd = _git_text(a, "rev-parse", "--git-dir")
+    gcd = _git_text(a, "rev-parse", "--git-common-dir")
+    if gd is None or gcd is None:
+        return None
+    try:
+        if (a / gd.strip()).resolve() == (a / gcd.strip()).resolve():
+            return None
+    except OSError:
+        return None
+    out = _git_text(a, "worktree", "list", "--porcelain")
+    if out is None:
+        return None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            return Path(line.split(" ", 1)[1]).resolve()
+    return None
+
+
+
+def _load_inbox_utils():
+    """按需 import 中央库 `scripts.utils` 的收件箱读取腿（I-076 单源）。
+
+    引擎可能被部署到项目（`.governance/engines/` 镜像）——此时仓内无
+    `scripts/utils.py`，返回 None 由调用方降级为「本仓无收件箱面」。
+    """
+    here = Path(__file__).resolve()
+    for cand in (here.parent, *here.parents):
+        utils_py = cand / "scripts" / "utils.py"
+        if utils_py.is_file():
+            if str(cand) not in sys.path:
+                sys.path.insert(0, str(cand))
+            try:
+                from scripts.utils import (archive_jsonl_paths,
+                                           read_jsonl_tolerant)
+            except Exception:  # noqa: BLE001 — 引擎可移植性优先，降级不裸崩
+                return None
+            return archive_jsonl_paths, read_jsonl_tolerant
+    return None
+
+
+def _active_rows(inbox_path: Path, read_tol):
+    """活跃 `tasks.jsonl` 行（宽容读取；不可读/坏行 → (rows, 错误描述)）。
+
+    走 `read_jsonl_tolerant` 与归档面**同源同口径**（I-076）：非 UTF-8/二进制
+    文件、坏 JSON 行一律跳过，不让闸自身裸崩。
+
+    判据边界（轮次修复 P2-3）：
+
+    - **合法空文件**（`size == 0` 或纯空白）= no-op 绿——归档后新建/首次建仓的
+      `tasks.jsonl` 就是 0 字节，把它判 `INBOX-UNREADABLE` 是假红；
+    - 只有「**非空但零可解析行**」才 fail-closed（二进制/全损坏/满屏坏 JSON）。
+
+    返回 (rows, err)：err 非空即不可判定。
+    """
+    try:
+        raw = inbox_path.read_bytes()
+    except Exception as e:  # noqa: BLE001 — 闸自身不得裸崩
+        return [], f"读取失败：{type(e).__name__}: {e}"
+    if not raw.strip():
+        return [], ""  # 空/纯空白 = 合法 no-op（P2-3）
+    try:
+        rows = read_tol([inbox_path])
+    except Exception as e:  # noqa: BLE001 — 闸自身不得裸崩
+        return [], f"读取失败：{type(e).__name__}: {e}"
+    if not rows:
+        # I-078① 配套：共享读取器现在会**跳过** null/空 id 行——「rows==0」
+        # 不再等价「文件全坏」（满文件空白 id 行是 b1/b2 认定的合法形态）。
+        # fail-closed 真目标收窄为「**没有任何一行**能解析成 JSON」（二进制/
+        # 全损坏/满屏坏 JSON）；与读取器的逐行 json.loads 同判据、单方向
+        # 只用于本闸的完整性裁定。
+        try:
+            text = inbox_path.read_text(encoding="utf-8")
+        except Exception:  # noqa: BLE001 —— 非 UTF-8 即二进制
+            return [], "文件非空但零可解析行（二进制/全损坏）"
+        if not any(_json_line_parsable(l) for l in text.splitlines()
+                   if l.strip()):
+            return [], "文件非空但零可解析行（二进制/全损坏）"
+    return rows, ""
+
+
+def _json_line_parsable(line: str) -> bool:
+    """单行可解析性探针（_active_rows 专用，见其 I-078① 配套注释）。"""
+    try:
+        json.loads(line.strip())
+        return True
+    except (json.JSONDecodeError, ValueError):
+        return False
+
+
+def _duplicate_id_findings(rows: list[dict], rel: str) -> list[Finding]:
+    """同文件内重复 ID（D1）：`id` 空白跳过，非字符串先归一（I-076 口径）。"""
+    findings: list[Finding] = []
+    seen: dict[str, int] = {}
+    for n, row in enumerate(rows, 1):
+        rid = str(row.get("id") or "").strip()
+        if not rid:
+            continue
+        if rid in seen:
+            findings.append(Finding(
+                level="ERROR", code="INBOX-DUP-ID", doc_rel=rel, line=n,
+                message=(f"收件箱重复 ID：{rid}（首次出现于第 {seen[rid]} 行，"
+                         f"本条第 {n} 行）——编号唯一性是 TK-0024 的结构性承诺"),
+                fix_hint="重编其中一条并同步全文引用（编号只增不改）"))
+        else:
+            seen[rid] = n
+    return findings
+
+
+def _archived_id_findings(active: list[dict], archived: list[dict],
+                          rel: str) -> list[Finding]:
+    """归档复活（D2）：活跃行命中归档 ID 集合 = 归档终态被重新引入活跃段。"""
+    findings: list[Finding] = []
+    arch_ids: dict[str, int] = {}
+    for row in archived:
+        rid = str(row.get("id") or "").strip()
+        if rid and rid not in arch_ids:
+            arch_ids[rid] = 1
+    for n, row in enumerate(active, 1):
+        rid = str(row.get("id") or "").strip()
+        if rid and rid in arch_ids:
+            findings.append(Finding(
+                level="ERROR", code="INBOX-ARCHIVE-REVIVAL", doc_rel=rel, line=n,
+                message=(f"归档条目复活：{rid} 同时存在于活跃文件（第 {n} 行）"
+                         f"与归档面——归档是终态，不得回到活跃段"),
+                fix_hint=("若是 stale worktree 携带的归档前大账本被合并："
+                          "按 PIPELINE「归档不可复活」口径移除活跃侧行；"
+                          "重做 = 新编号新建")))
+    return findings
+
+
+def _parse_jsonl_text(text: str) -> dict[str, dict]:
+    """jsonl 文本 → {id: row}（坏行/空 id 跳过；id 归一 str）。"""
+    out: dict[str, dict] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        for it in (row if isinstance(row, list) else [row]):
+            if not isinstance(it, dict):
+                continue
+            rid = str(it.get("id") or "").strip()
+            if rid:
+                out.setdefault(rid, it)
+    return out
+
+
+_STATUS_AFTER_CLAIM = ("pending", "", "claimed")
+
+# 显式终止/消解事件标记（轮次修复 P1-1 引入；二轮 P1 时序化）：这些字段在场 =
+# 认领被**显式**消解，不是运行态丢失。写点见 `scripts/submit_task.py`：
+#   - `released_date`/`released_reason`：`reclaim-stale` 合法释放回 pending
+#     （`_process_one_claim` :904-911 写点；`claim()` :494-499 成对清除 ⇒
+#     pending 行上出现即「释放后未再认领」）；
+#   - `escalated_date`/`escalated_reason`：escalated 人工接管（不属可认领态），
+#     以及人工清场后改回 pending 的留痕（PIPELINE 孤儿回收节）。
+# 判据（二轮 P1 时序化后，I-081①订正；I-095 上界收窄后）：新态行携带
+# **时序成立**的消解事件才豁免——事件时间不得早于旧态 `claimed_date`、
+# 亦不得晚于当前时刻（判据见 `_has_resolution_event`）；旧态（HEAD）
+# 带痕迹而新态丢失才叫回退。
+# （原 `_RESOLUTION_MARKERS` 常量已删：时序化后判据改走事件日期字段
+# `_RESOLUTION_EVENT_DATES`，字段名罗列再无第二消费方。）
+
+# 事件日期字段（**时序判据**的唯一来源）：说明字段单独在场 = 无时间 = 不可判。
+_RESOLUTION_EVENT_DATES = ("released_date", "escalated_date")
+
+
+def _parse_event_ts(value: object):
+    """事件/认领时间字符串 → naive `datetime`；空/不可解析 → None（fail-closed）。"""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        ts = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if ts.tzinfo is not None:
+        ts = ts.astimezone().replace(tzinfo=None)
+    return ts
+
+
+def _resolution_event_latest(row: dict):
+    """新态行携带的消解事件**最晚**时间；无事件/日期缺失或不可解析 → None。"""
+    stamps = [_parse_event_ts(row.get(k)) for k in _RESOLUTION_EVENT_DATES]
+    stamps = [s for s in stamps if s is not None]
+    return max(stamps) if stamps else None
+
+
+def _has_resolution_event(row: dict, claimed_at: object = None) -> bool:
+    """新态行是否携带**时序成立**的显式消解事件（P1 时序化豁免判据）。
+
+    时序化判据（fail-closed）：事件时间必须**不早于**旧态认领时间
+    （`released_date`/`escalated_date` >= 旧态 `claimed_date`）**且不晚于
+    当前时刻**（<= now()，I-095 上界——无上界时未来日期事件可洗白真回退）
+    ——即事件确实落在「旧态认领 → 新态」的转移窗口内且非未来写入。以下任一
+    情形**一律不豁免**（报红，宁可假阳不可假阴）：
+
+      · 新态行无任何事件字段；
+      · 事件日期字段在场但缺失/不可解析（陈旧事件如 `released_date` 早于
+        `claimed_date` 即属此类的时序不成立形态）；
+      · 事件日期**晚于当前时刻**（未来日期——上界外，I-095）；
+      · 旧态 `claimed_date` 缺失/不可解析（转移窗口不可判）。
+
+    机械依据：`submit_task._process_one_claim` 仅在 `claimed_date` 在场且可解析时
+    才写 `released_date`（:823-833 早返回），故合法 reclaim 产物恒满足本判据；
+    另 `claim()` 认领时成对清除 `released_*`（:494-499）⇒ 陈旧标记不可能在
+    合法转移后被误当成新事件。上界同理不误杀——`submit_task` 以**当前时刻**
+    写 `released_*`，合法产物恒 <= now()（now 取 naive 本地时，与
+    `_parse_event_ts` 归一口径一致，禁 aware/naive 混比）。
+    """
+    event_at = _resolution_event_latest(row)
+    if event_at is None:
+        return False
+    claimed = _parse_event_ts(claimed_at)
+    if claimed is None:
+        return False
+    return claimed <= event_at <= datetime.now()
+
+
+def _claim_regressions(head_rows: dict[str, dict],
+                       disk_rows: dict[str, dict]) -> list[tuple[str, str, str]]:
+    """RG1：HEAD「认领态」→ 新态「pending/空状态且无 owner」的回退条目。
+
+    只报「旧态确实是认领态（in-progress/claimed + owner）」这一种跃迁：
+    新增条目、正常向前跃迁（done/revoked/rejected/escalated）、以及旧态本就
+    无 owner 的 pending 归一**都不报**（后者是 `escalated` 等旧形态归一，非回退）。
+
+    轮次修复 P1-1：新态行携带**显式消解事件**（`released_*`/`escalated_*`，
+    判据字段 `_RESOLUTION_EVENT_DATES`）时豁免——「in-progress
+    + owner → pending 无 owner」正是 `reclaim-stale` 的合法释放形态，旧口径
+    把合法 reclaim 误报成 `INBOX-CLAIM-REGRESSION`（确认边界：显式释放事件 =
+    合法消解，不算回退）。
+
+    二轮 P1 时序化：豁免必须**事件时间不早于旧态认领时间**（事件落在
+    「旧态 `claimed_date` → 新态」窗口内），且新旧时间都必须可解析；否则一律
+    报红（fail-closed）。此前只看「新态行是否带字段」会让陈旧 `released_date`
+    （早于 `claimed_date`）掩盖真回退（实测红例：claimed 02:00 + released 01:00
+    ⇒ 闸返回 `[]`）。
+    """
+    regressions: list[tuple[str, str, str]] = []
+    for rid, old in head_rows.items():
+        new = disk_rows.get(rid)
+        if new is None:
+            continue  # 条目被移出活跃文件（归档/删除）——另由 D2/人工裁定
+        old_st = str(old.get("status") or "").strip()
+        old_owner = str(old.get("owner") or "").strip()
+        if old_st not in ("in-progress", "claimed") or not old_owner:
+            continue
+        new_st = str(new.get("status") or "").strip()
+        new_owner = str(new.get("owner") or "").strip()
+        if new_st in _STATUS_AFTER_CLAIM and not new_owner:
+            if _has_resolution_event(new, old.get("claimed_date")):
+                continue  # 显式释放/接管事件且时序成立（P1-1 + 二轮时序化）
+            regressions.append((rid, old_st, old_owner))
+    return regressions
+
+
+def _regression_finding(rid: str, old_st: str, old_owner: str, rel: str,
+                        origin: str = "HEAD/暂存 ↔ 新态") -> Finding:
+    """认领态回退的 Finding（两条腿共用同一文案契约）。"""
+    return Finding(
+        level="ERROR", code="INBOX-CLAIM-REGRESSION", doc_rel=rel, line=1,
+        message=(f"认领态回退（{origin}）：{rid} 由 {old_st}（owner={old_owner}）"
+                 f"变成 pending/无 owner——合并期 stash 运行态的实测事故形态；"
+                 f"已认领条目在任何时点都不得显示为可认领"),
+        fix_hint=("恢复认领态（先收口当前认领轮再合并；"
+                  "禁止为凑干净工作树对 tasks.jsonl 做 git stash，"
+                  "见 governance/inbox/PIPELINE.md 运行态与账本分离节）"))
+
+
+def _rows_at_ref(project_dir: Path, ref: str) -> dict[str, dict] | None:
+    """`ref:governance/inbox/tasks.jsonl` 的条目映射；取不到 → None。"""
+    return _git_rows_at(project_dir, f"{ref}:{_INBOX_REL}")
+
+
+def _regression_bases(project_dir: Path,
+                      base: Optional[str]) -> list[tuple[str, dict | None]]:
+    """待比基线清单 [(ref, rows|None)]。
+
+    - `base` 显式给定：只比它（`HEAD` 或任意 sha/ref）；
+    - 否则 `HEAD^@`（HEAD 的全部父提交）：普通提交 1 个、合并提交 2 个。
+      HEAD 无父（仓库首提交）→ 空清单（无可比旧态）。
+    """
+    if base:
+        return [(base, _rows_at_ref(project_dir, base))]
+    out = _git_text(project_dir, "rev-list", "--parents", "-n", "1", "HEAD")
+    if out is None:
+        return []
+    parts = out.split()
+    return [(p, _rows_at_ref(project_dir, p)) for p in parts[1:]]
+
+
+def check_inbox_integrity(index: DocIndex, config: dict,
+                          project_dir: Optional[Path] = None,
+                          staged: bool = False,
+                          base: Optional[str] = None) -> list[Finding]:
+    """收件箱完整性闸（TK-0072/TK-0073）：重复 ID / 归档复活 / 认领态回退。
+
+    非破坏性读面检查，五点契约：
+
+    1. **受检面存在性短路**：`<主检出根>/governance/inbox/tasks.jsonl` 不存在 →
+       返回 `[]`（本仓无收件箱面；引擎被部署到项目时不得凭空报红）。
+    2. **不可判即报红**：文件**非空但零可解析行** → ERROR（静默绿等于闸空转）；
+       合法空文件（0 字节/纯空白）为 no-op；认领态旧态无法判定（git 失败）→
+       ERROR（fail-closed）。
+    3. **归档面读取单源**：归档 ID 集合走 `utils.archive_jsonl_paths` +
+       `read_jsonl_tolerant`（与编号分配/ID 授权集同口径，I-076）。
+    4. **两条腿各自同源**（轮次修复 P1-2，TK-0072 单检出真源 + 同源比对不变量）：
+
+       · 重复 ID / 归档复活腿：读**主检出** `tasks.jsonl`（编号分配真源，与
+         `submit_task._inbox_paths` 同判据）；
+       · 认领态回退腿：旧态与新态**都取调用检出**——旧态 = 调用检出 HEAD，
+         新态 = 调用检出工作树（缺省）或 index（`--staged`）。
+         此前「旧态取调用检出、新态取主检出」跨源比对，同仓两分支会造出
+         **假红**（实测）。运行态回退的判定面是本检出的暂存/工作树形态，
+         与编号真源是两回事，不可混用同一锚点。
+    5. **认领态回退三腿**（TK-0073，任一命中即报红，全部走 `_claim_regressions`）：
+       · 工作树腿：`HEAD` ↔ 工作树文件（stash 窗口形态）；
+       · 暂存腿（`--staged`）：`HEAD` ↔ **index**（pre-commit 形态，取
+         `git show :<rel>`，不是工作树）；
+       · 父提交腿（缺省总是跑；`--base <ref>` 可显式指定基线）：对
+         `HEAD` 的**全部父提交**（`HEAD^@`，普通提交一个、合并提交两个）逐一说：
+         父里有认领（in-progress + owner）、HEAD 里成 pending 无 owner ⇒ 报红。
+         这条腿是「已认领 → 合并 → 恢复」序列的机械判据：合并 commit 的
+         父1 带认领而合并结果的该条目成 pending，即合并用另一侧内容覆盖了
+         认领态（实测窗口 00:32→00:36 的形态）。
+       · 显式消解豁免（P1-1 + 二轮时序化）：新态行携带 `released_*`/`escalated_*`
+         事件标记，且事件时间**不早于**旧态 `claimed_date`（落在转移窗口内）时
+         不报——那是 `reclaim-stale` 的合法释放或 escalated 人工接管。事件时间
+         缺失/不可解析、或旧态 `claimed_date` 缺失/不可解析 ⇒ 不豁免（报红，
+         fail-closed；陈旧 `released_date` 早于 `claimed_date` 不得掩盖真回退）。
+    """
+    findings: list[Finding] = []
+    git_root = _repo_root_of(Path(project_dir) if project_dir else Path("."))
+    rel = _INBOX_REL
+    # 腿 A（编号真源）：重复 ID / 归档复活一律读主检出账本（linked worktree
+    # 分支上的副本只是主检出账本的一份快照）。
+    inbox_root = _main_checkout_of(git_root) or git_root
+    inbox = inbox_root / _INBOX_REL
+    if not inbox.is_file():
+        return findings
+    utils = _load_inbox_utils()
+    if utils is None:
+        findings.append(Finding(
+            level="ERROR", code="INBOX-UNREADABLE", doc_rel=rel, line=1,
+            message="收件箱存在但 `scripts/utils.py` 不可定位——无法按单源口径读取（fail-closed）",
+            fix_hint="确认中央库 scripts/utils.py 在场（引擎镜像部署需带读取腿）"))
+        return findings
+    archive_jsonl_paths, read_tol = utils
+
+    active, err = _active_rows(inbox, read_tol)
+    if err:
+        findings.append(Finding(
+            level="ERROR", code="INBOX-UNREADABLE", doc_rel=rel, line=1,
+            message=f"活跃收件箱不可判定：{err}",
+            fix_hint="修复 tasks.jsonl（二进制/全损坏）后再跑；不得静默通过"))
+        return findings
+    archived = read_tol(archive_jsonl_paths(inbox))
+    findings.extend(_duplicate_id_findings(active, rel))
+    findings.extend(_archived_id_findings(active, archived, rel))
+
+    # 腿 B（运行态回退，P1-2 同源）：旧/新态都取**调用检出** git_root。
+    head_rows = _git_head_rows(git_root)
+    if head_rows is None:
+        findings.append(Finding(
+            level="ERROR", code="INBOX-REGRESS-UNDECIDABLE", doc_rel=rel, line=1,
+            message=("认领态回退判据不可判定（git show 失败或 HEAD 无该文件）"
+                     "——fail-closed：不得以「查不出」当「没问题」"),
+            fix_hint="确认仓库处于 git 工作树且 HEAD 含 tasks.jsonl；"
+                     "或在非 git 上下文显式跳过本检查项"))
+        return findings
+    if staged:
+        # P2-2：新态 = index 内容（名实一致），不是工作树文件
+        disk_rows, undecidable = _staged_inbox_rows(git_root, head_rows)
+        if undecidable or disk_rows is None:
+            findings.append(Finding(
+                level="ERROR", code="INBOX-REGRESS-UNDECIDABLE", doc_rel=rel,
+                line=1,
+                message="认领态回退判据不可判定（`git show :<收件箱>` 取不到 index 内容）"
+                        "——fail-closed",
+                fix_hint="确认 index 中存在 governance/inbox/tasks.jsonl"))
+            return findings
+    else:
+        disk_rows = _worktree_inbox_rows(git_root)
+
+    # 腿 ①②：HEAD（或 --staged 的 index）↔ 新态
+    referenced: set[str] = set()
+    for rid, old_st, old_owner in _claim_regressions(head_rows, disk_rows):
+        referenced.add(rid)
+        findings.append(_regression_finding(rid, old_st, old_owner, rel))
+
+    # 腿 ③：父提交（HEAD 是普通提交则 1 个、合并提交则 2 个，或 --base 显式指定）
+    # ——「已认领 → 合并 → 恢复」序列里，认领态在**父1**、合并结果在 HEAD。
+    for ref, parent_rows in _regression_bases(git_root, base):
+        if parent_rows is None:
+            findings.append(Finding(
+                level="ERROR", code="INBOX-REGRESS-UNDECIDABLE", doc_rel=rel,
+                line=1,
+                message=f"认领态回退基线 {ref} 不可判定（git 取内容失败）——fail-closed",
+                fix_hint="确认基线 ref 存在且其 tasks.jsonl 可读"))
+            continue
+        for rid, old_st, old_owner in _claim_regressions(parent_rows, head_rows):
+            if rid in referenced:
+                continue
+            referenced.add(rid)
+            findings.append(_regression_finding(
+                rid, old_st, old_owner, rel,
+                origin=f"合并基线 {ref} 带认领、合并结果回退"))
+    return findings
+
+
+ALL_CHECKS: list[tuple[str, str, Any]] = [
+    ("frontmatter_present", "FM", check_frontmatter_present),
+    ("frontmatter_fields", "FM", check_frontmatter_fields),
+    ("id_uniqueness", "ID", check_id_uniqueness),
+    ("id_pattern", "ID", check_id_pattern),
+    ("id_filename_match", "ID", check_id_filename_match),
+    ("type_enum", "TYPE", check_type_enum),
+    ("diataxis", "DIA", check_diataxis),
+    ("status_enum", "STATUS", check_status_enum),
+    ("depends_on", "DEP", check_depends_on),
+    ("supersedes", "SUP", check_supersedes),
+    ("links", "LINK", check_links),
+    ("anchors", "ANC", check_anchors),
+    ("anchor_format", "ANC", check_anchor_format),
+    ("stale_docs", "STALE", check_stale_docs),
+    ("doc_size", "SIZE", check_doc_size),
+    ("tbd_todos", "TBD", check_tbd_todos),
+    ("references", "REF", check_references),
+    ("index_sync", "IDX", check_index_sync),
+    ("terminology", "TERM", check_terminology),
+    ("issues_registry", "REG", check_issues_registry),
+    ("status_issues_division", "SIS", check_status_issues_division),
+    ("plan_doc_structure", "PLAN", check_plan_doc_structure),
+    ("plan_doc_hierarchy", "PLAN", check_plan_doc_hierarchy),
+    ("review_verdict_head_tail", "REVIEW", check_review_verdict_head_tail),
+    # TK-0072/TK-0073：收件箱完整性（重复 ID / 归档复活 / 认领态回退）。
+    # 缺省不 enabled（多数项目无收件箱面）；由 --check inbox_integrity 显式跑
+    # （verify 的 plan-structure 步已挂），或项目配置 checks.inbox_integrity.enabled。
+    ("inbox_integrity", "INBOX", check_inbox_integrity),
+]
+
+# P1-4（DOC-090 / TK-0097）：检查器签名注册表——分派链从硬编码 if/elif 改为数据。
+# 取值：fix_kw（index, config, fix=, project_dir=）/ project（index, config,
+# project_dir）/ inbox（project + staged/base）/ plain（index, config）。
+CHECK_SIGNATURES: dict[str, str] = {
+    "tbd_todos": "fix_kw",
+    "supersedes": "fix_kw",
+    "references": "fix_kw",
+    "index_sync": "fix_kw",
+    "links": "project",
+    "anchors": "project",
+    "issues_registry": "project",
+    "status_issues_division": "project",
+    "plan_doc_structure": "project",
+    "plan_doc_hierarchy": "project",
+    "inbox_integrity": "inbox",
+}
+
+
+def run_checks(index: DocIndex, config: dict, fix: bool = False,
+               project_dir: Optional[Path] = None,
+               only_checks: Optional[set[str]] = None,
+               timings: Optional[list] = None) -> list[Finding]:
+    """运行所有已启用的检查项。
+
+    only_checks（CLI --check）：显式指定检查名集合时只跑这些、且无视
+    checks.<name>.enabled 开关；None = 按 enabled 开关跑全部。
+    """
+    all_findings = []
+    config.setdefault("_project_dir", str(project_dir or Path.cwd()))
+
+    # 归一化检查项配置：bool → dict（不注入 severity，保持代码内默认级别——
+    # 历史上 bool 简写不覆盖级别，severity 生效后也不应改变该语义）
+    checks = config.get("checks", {})
+    for name in list(checks.keys()):
+        if isinstance(checks[name], bool):
+            checks[name] = {"enabled": checks[name]}
+
+    for name, category, fn in ALL_CHECKS:
+        check_cfg = config["checks"].get(name, {})
+        if only_checks is None:
+            if not check_cfg.get("enabled", False):
+                continue
+        elif name not in only_checks:
+            continue
+        if only_checks is not None and name in only_checks:
+            # CLI --check 显式指定 = 强制运行（不受 enabled 默认关闭影响）
+            check_cfg = dict(check_cfg)
+            check_cfg["enabled"] = True
+            config["checks"][name] = check_cfg
+        import time as _time
+        _t0 = _time.perf_counter()
+        try:
+            _sig = CHECK_SIGNATURES.get(name, "plain")
+            if _sig == "fix_kw":
+                findings = fn(index, config, fix=fix, project_dir=project_dir)
+            elif _sig == "project":
+                findings = fn(index, config, project_dir or Path("."))
+            elif _sig == "inbox":
+                # TK-0072/TK-0073：收件箱闸需要仓根（定位 tasks.jsonl）——
+                # 与 plan_doc_* 同签名形态；`--staged`/`--base` 语义由 config 注入
+                findings = fn(index, config, project_dir or Path("."),
+                              staged=bool(config.get("_staged", False)),
+                              base=config.get("_base"))
+            else:
+                findings = fn(index, config)
+            # severity 配置生效：显式配置的级别覆盖代码默认（*-FIXED 与崩溃项除外）
+            sev = check_cfg.get("severity")
+            if sev in ("ERROR", "WARNING", "INFO"):
+                for f in findings:
+                    if not f.code.endswith("-FIXED") and not f.code.startswith("CHECK-CRASH"):
+                        f.level = sev
+            all_findings.extend(findings)
+            if timings is not None:
+                timings.append({"check": name,
+                                "seconds": _time.perf_counter() - _t0})
+        except Exception as e:
+            all_findings.append(Finding(
+                level="ERROR", code=f"CHECK-CRASH-{category}",
+                doc_rel="", line=0,
+                message=f"检查项 {name} 崩溃: {e}",
+            ))
+    return all_findings
+
+
+# ═══════════════════════════════════════════════════════════
+# 报告
+# ═══════════════════════════════════════════════════════════
+
+
+def build_report(index: DocIndex, findings: list[Finding]) -> dict:
+    errors = sum(1 for f in findings if f.level == "ERROR")
+    warnings = sum(1 for f in findings if f.level == "WARNING")
+    infos = sum(1 for f in findings if f.level == "INFO")
+    fixed = sum(1 for f in findings if f.code.endswith("-FIXED"))
+    auto_fixable = sum(1 for f in findings if f.auto_fixable)
+
+    status_counts: dict[str, int] = {}
+    for doc in index.docs:
+        s = doc.status
+        status_counts[s] = status_counts.get(s, 0) + 1
+
+    by_code: dict[str, int] = {}
+    for f in findings:
+        by_code[f.code] = by_code.get(f.code, 0) + 1
+
+    return {
+        "total_docs": len(index.docs),
+        "status_counts": status_counts,
+        "errors": errors,
+        "warnings": warnings,
+        "info": infos,
+        "fixed": fixed,
+        "auto_fixable": auto_fixable,
+        "by_code": by_code,
+        "has_errors": errors > 0,
+    }
+
+
+def print_human_report(project_name: str, index: DocIndex, findings: list[Finding],
+                        report: dict, verbose: bool, only_level: Optional[str]):
+    hr = "=" * 56
+    print(f"\n{hr}")
+    print(f"  文档治理报告 — {project_name}")
+    print(f"{hr}")
+    print(f"  文档: {report['total_docs']}")
+    for s, icon in [("active", "📗"), ("reference", "📘"), ("deprecated", "🗑️")]:
+        c = report["status_counts"].get(s, 0)
+        if c > 0:
+            print(f"    {icon} {s:12s} {c:>4d}")
+    unknown = report["status_counts"].get("unknown", 0)
+    others = sum(v for k, v in report["status_counts"].items() if k not in ("active", "reference", "deprecated"))
+    if unknown > 0:
+        print(f"    ❓ unknown       {unknown:>4d}")
+    if others > 0:
+        print(f"    📄 其他          {others:>4d}")
+    print("")
+    print(f"  ❌ ERROR:   {report['errors']}")
+    print(f"  ⚠️ WARNING: {report['warnings']}")
+    print(f"  ℹ️ INFO:    {report['info']}")
+    if report.get("fixed", 0) > 0:
+        print(f"  🔧 已自动修复: {report['fixed']}")
+    if report.get("auto_fixable", 0) > 0:
+        print(f"  💡 可自动修复: {report['auto_fixable']}（运行 --fix）")
+
+    if report["by_code"]:
+        print(f"\n  问题分布:")
+        for code, count in sorted(report["by_code"].items()):
+            print(f"    {code}: {count}")
+
+    if verbose or only_level:
+        for f in findings:
+            if only_level and f.level != only_level:
+                continue
+            loc = f" ({f.doc_rel}:{f.line})" if f.doc_rel else ""
+            icon = level_icon(f.level)
+            fixable = " 🔧" if f.auto_fixable else ""
+            print(f"  {icon} [{f.code}]{fixable}{loc} {f.message[:120]}")
+            if f.fix_hint:
+                print(f"      → {f.fix_hint}")
+
+    print()
+
+
+def print_json_report(findings: list[Finding], report: dict):
+    result = {
+        "summary": {
+            "total_docs": report["total_docs"],
+            "errors": report["errors"],
+            "warnings": report["warnings"],
+            "info": report["info"],
+            "fixed": report.get("fixed", 0),
+            "auto_fixable": report.get("auto_fixable", 0),
+            "status": report["status_counts"],
+            "has_errors": report["has_errors"],
+        },
+        "findings": [f.to_dict() for f in findings],
+    }
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+# ═══════════════════════════════════════════════════════════
+# CLI
+# ═══════════════════════════════════════════════════════════
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="通用文档治理工具")
+    parser.add_argument("--project-dir", required=True, help="项目根目录")
+    parser.add_argument("--config", help="自定义配置路径（JSON）")
+    parser.add_argument("--verbose", action="store_true", help="详细输出")
+    parser.add_argument("--fix", action="store_true", help="自动修复可修复项")
+    parser.add_argument("--scope", help="只检查该 ID 及其依赖文档")
+    parser.add_argument("--only", choices=["ERROR", "WARNING", "INFO"], help="只输出某级别")
+    parser.add_argument("--json", action="store_true", help="JSON 输出")
+    parser.add_argument("--hook", action="store_true", help="pre-commit 模式")
+    parser.add_argument("--staged", action="store_true",
+                        help=("收件箱闸暂存腿（inbox_integrity 的 pre-commit 形态）："
+                              "旧态 = HEAD、新态 = **index 内容**（`git show :<rel>`）；"
+                              "缺省为 HEAD ↔ 调用检出工作树"))
+    parser.add_argument("--base", default=None,
+                        help=("收件箱闸的认领态回退基线 ref（inbox_integrity；"
+                              "缺省用 HEAD 的全部父提交，合并提交即父1/父2）"))
+    parser.add_argument("--output", help="输出报告路径")
+    parser.add_argument("--check", action="append", dest="check",
+                        choices=[c[0] for c in ALL_CHECKS],
+                        help="只运行指定检查（可重复；无视配置 enabled 开关）")
+    args = parser.parse_args()
+
+    project_dir = Path(args.project_dir).resolve()
+    if not project_dir.is_dir():
+        print(f"❌ 路径不存在: {project_dir}", file=sys.stderr)
+        return 2
+
+    config_path = Path(args.config) if args.config else None
+    if config_path is None:
+        # TK-0004（hypit 反馈）：与 check-html-doc 钩子 read_config 同构——
+        # 自动发现项目配置（config/doc-governance.json → doc-governance.json），
+        # 找不到才回退内置默认；报告头必须标明实际用的配置，杜绝「默认」静默全量误报。
+        for _candidate in (project_dir / "config" / "doc-governance.json",
+                           project_dir / "doc-governance.json"):
+            if _candidate.is_file():
+                config_path = _candidate
+                break
+    config = load_config(config_path)
+    # TK-0073：收件箱闸的新态来源（--staged → index；缺省 → 工作树）；旧态恒 HEAD
+    config["_staged"] = bool(args.staged)
+    config["_base"] = args.base
+
+    # pre-commit hook 模式：静默扫描
+    if args.hook:
+        config.setdefault("verbose", False)
+
+    if not args.hook:
+        print(f"📂 扫描项目: {project_dir.name}", file=sys.stderr)
+        print(f"   配置: {config_path if config_path else '默认（内置轻量级，项目内未发现 doc-governance.json）'}", file=sys.stderr)
+
+    # 扫描
+    doc_paths = scan_docs(project_dir, config)
+    if not args.hook:
+        print(f"   发现 {len(doc_paths)} 个文档", file=sys.stderr)
+
+    # 构建索引
+    index = build_index(doc_paths, project_dir, config)
+
+    # Scope 过滤
+    if args.scope:
+        index = filter_by_scope(index, args.scope)
+        if not args.hook:
+            print(f"   scope={args.scope}: {len(index.docs)} 个文档", file=sys.stderr)
+
+    # 运行检查（--check 显式指定时只跑这些，无视 enabled 开关）
+    only_checks = set(args.check) if args.check else None
+    _sub_timings: list = []
+    findings = run_checks(index, config, fix=args.fix, project_dir=project_dir,
+                          only_checks=only_checks, timings=_sub_timings)
+    if os.environ.get("DOCGOV_TIMINGS") == "1":
+        # 不落文件：带标记打到 stderr，verify 侧解析（避免新增写盘站点）
+        print("@@DOCGOV_TIMINGS@@" + json.dumps(_sub_timings, ensure_ascii=False),
+              file=sys.stderr)
+    report = build_report(index, findings)
+
+    # 审计日志
+    if args.fix:
+        _audit_log(project_dir, "governance-check", args.scope or "all", {
+            "errors": report["errors"],
+            "fixed": report.get("fixed", 0),
+        })
+
+    # Hook 模式：静默通过或简短错误
+    if args.hook:
+        if report["has_errors"]:
+            error_list = [f for f in findings if f.level == "ERROR"]
+            print(f"❌ 文档治理: {len(error_list)} 个 ERROR", file=sys.stderr)
+            for f in error_list[:10]:
+                print(f"   {f.code} {f.doc_rel}: {f.message[:80]}", file=sys.stderr)
+            if len(error_list) > 10:
+                print(f"   ... 还有 {len(error_list) - 10} 个", file=sys.stderr)
+            return 1
+        return 0
+
+    # 正常模式：输出报告
+    if args.json:
+        print_json_report(findings, report)
+    else:
+        print_human_report(project_dir.name, index, findings, report,
+                           args.verbose, args.only)
+
+    if args.output:
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        report_data = {
+            "project": str(project_dir),
+            "scanned_at": datetime.now().isoformat(),
+            "summary": {
+                "total_docs": report["total_docs"],
+                "status": report["status_counts"],
+                "errors": report["errors"],
+                "warnings": report["warnings"],
+                "info": report["info"],
+                "fixed": report.get("fixed", 0),
+                "auto_fixable": report.get("auto_fixable", 0),
+                "by_code": report["by_code"],
+            },
+            "findings": [f.to_dict() for f in findings],
+        }
+        output_path.write_text(json.dumps(report_data, ensure_ascii=False, indent=2))
+        print(f"📝 报告已保存: {output_path}", file=sys.stderr)
+
+    return 1 if report["has_errors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

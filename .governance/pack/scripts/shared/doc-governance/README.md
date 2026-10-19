@@ -1,0 +1,215 @@
+---
+id: DOGOV-README
+title: doc-governance 工具说明
+type: reference
+status: active
+date: 2026-10-11
+---
+
+# 统一文档治理 — doc-governance
+
+<!-- local-ids: W2 W4 W5 B5 | 本文档内 W2/W4 = 文档治理检查批次标签（plan_doc_structure 结构闸属 W2 批、plan_doc_hierarchy 分层闸属 W4 批）；W5 = DOC-041 工作包批次标签（review_verdict_head_tail 首尾裸判定属 W5 批）；B5 = DOC-041 继承断链指标标签——均非规则 ID -->
+
+通用、配置驱动的文档治理工具。所有项目用同一套脚本、同一套配置格式，不再各自造轮子。
+
+## 设计原则
+
+1. **配置驱动** — 项目特有规则（类型枚举、ID 格式、状态机）写在 JSON 配置里，不改脚本
+2. **模块化** — 25 个检查项各自独立，可在配置中启用/禁用
+3. **零外部依赖** — 纯 Python stdlib，无需 pip install
+4. **多输出格式** — Human 可读 + JSON（Agent 友好）
+5. **跨项目** — 不包含任何项目特有逻辑
+
+## 快速开始
+
+### edit_plan.py — 编辑意图确定性执行器（TK-0022）
+
+plan.json 描述 op 序列（定位以唯一 id 为主键，DOC-021 D-1 / DOC-025 A-2 五步链），
+无 LLM 纯机械执行：逐 op 先验断言 → 写盘 → **整体回读强断言** → 全过才写
+applied 凭证（含 plan hash/时间戳/逐 op 结果）。任一断言失败 → 回滚到执行前
+字节 + 非零退出 + 不出凭证（根除「applied≠写盘」事故类）。删除类 op 必须带
+`confirm_subtree_text`（用 `--dump #id` 获取子树全文人工确认），回读时做
+整子树净零断言。
+
+```bash
+# 查看删除目标子树全文（构造 confirm_subtree_text 用）
+python3 edit_plan.py --file x.html --dump "#note-1"
+# 执行
+python3 edit_plan.py --file x.html --plan plan.json --credential x.applied.json
+```
+
+### doc_governance.py — 文档治理引擎
+
+```bash
+# 用默认配置扫描
+python3 doc_governance.py --project-dir /path/to/project
+
+# 带项目自定义配置
+python3 doc_governance.py --project-dir . --config project-doc-config.json
+
+# 详细输出
+python3 doc_governance.py --project-dir . --verbose
+
+# JSON 输出（Agent 用）
+python3 doc_governance.py --project-dir . --json
+
+# 只输出 ERROR 级别
+python3 doc_governance.py --project-dir . --only ERROR
+
+# 保存报告
+python3 doc_governance.py --project-dir . --output report.json
+
+# 只跑指定检查（可重复；无视配置 enabled 开关）
+python3 doc_governance.py --project-dir . --check plan_doc_structure
+```
+
+## 中央台账增改姿势（DOC-085 B4a，2026-10-17 起）
+
+中央库台账 `docs/ISSUES.md` 是**渲染产物**（结构源 = `governance/issues.source.html`，
+structured-html-v1）——台账表格**不可手改**（直写渲染物会被
+`check-doc-consistency::check_issues_rendered` 漂移检查 fail-closed 拦下）。增改姿势：
+
+```bash
+# 条目编辑（断言强制，I-064：#id 选择器必须附 --expect-attr/--expect-text）
+python3 <中央库>/engines/doc_gate/doc_edit.py \
+  --file <中央库>/governance/issues.source.html \
+  --select "#I-NNN" --expect-text "<标题子串>" replace-substr "旧" "新"
+
+# 手工改源后重渲染（原子写）
+python3 <中央库>/scripts/render_issues.py --write
+
+# BACKLOG 收口转档（写源 + 自动重渲染）
+python3 <中央库>/scripts/backlog_to_issues.py --apply
+```
+
+XML 语法坏走 `xml_lint.py --files <源> --fix`；条目 id 必须 `^I-\d+$`（渲染器强制）。
+
+## 项目接入 — 三步走
+
+### 第1步：复制脚本到项目
+
+```bash
+cp -r <中央库>/scripts/shared/doc-governance/ 项目目录/scripts/doc-governance/
+```
+
+### 第2步：创建项目配置
+
+在项目根目录创建 `doc-governance.json`，基于 `default-config.json` 改写：
+
+```json
+{
+  "scan": {
+    "include_dirs": ["docs", "AGENTS.md"],
+    "classify_rules": [
+      ["AGENTS\\.md$", "active"],
+      ["docs/", "active"],
+      ["planning/", "reference"],
+      ["archive/", "deprecated"]
+    ]
+  },
+  "frontmatter": {
+    "required_common": ["id", "type", "status"],
+    "type_enum": ["PRD", "ARCH", "ADR", "TASK", "SPEC"],
+    "status_machine": {
+      "PRD": ["draft", "review", "active", "superseded"],
+      "ADR": ["proposed", "accepted", "deprecated"]
+    }
+  },
+  "checks": {
+    "frontmatter_present": { "enabled": true, "severity": "ERROR" },
+    "type_enum": { "enabled": true, "severity": "ERROR" },
+    "status_enum": { "enabled": true, "severity": "ERROR" },
+    "links": { "enabled": true, "severity": "ERROR" }
+  }
+}
+```
+
+### 第3步：运行验证
+
+```bash
+python3 scripts/doc-governance/doc_governance.py --project-dir . --config doc-governance.json
+```
+
+## 检查项清单
+
+| 检查项 | 代码前缀 | 来源 | R10 维度 | 说明 | 默认 |
+|--------|---------|------|----------|------|:---:|
+| Frontmatter 存在性 | FM | DEP | frontmatter 标准 | 文档是否缺少 YAML frontmatter | ✅ |
+| Frontmatter 必填字段 | FM | DEP | frontmatter 标准 | 按 type 分别检查必填字段 | ✅ |
+| ID 唯一性 | ID | DEP | 编号连续性 | 同一 ID 不可出现在多个文档 | ❌ |
+| ID 格式 | ID | DEP | 编号连续性 | 按 type 检查 ID 是否符合 pattern | ❌ |
+| Type 枚举 | TYPE | DEP | frontmatter 标准 | type 是否在允许列表中 | ❌ |
+| Status 枚举 | STATUS | DEP | 决策生命周期 | status 是否符合 type 的状态机 | ❌ |
+| 依赖关系 | DEP | DEP | 引用存在性 | depends_on 引用的 ID 是否存在 | ❌ |
+| Supersedes 双向 | SUP | DEP | 决策生命周期 | superseded_by 必须对应 supersedes（值可为 ID 或相对路径） | ❌ |
+| 链接断裂 | LINK | DEP | 引用存在性 / 链接格式 | markdown 链接目标是否存在 | ❌ |
+| Stale 文档 | STALE | SAC | — | 活跃文档超过 N 天未更新（`stale_source`: mtime/git） | ✅ |
+| 文档体积 | SIZE | DEP | — | 文档行数超限 | ❌ |
+| TBD/TODO 标记 | TBD | OX/DEP | — | 未完成的占位标记 | ❌ |
+| 引用一致性 | REF | OX | 引用存在性 | 章节/任务编号引用是否有效 | ❌ |
+| **索引一致性** | IDX | envoytask | **主索引 / ADR-INDEX 一致** | README 索引行 ↔ frontmatter 版本/状态/覆盖/死链（`--fix` 以 frontmatter 为真源重写失配单元格） | ❌ |
+| 旧术语检测 | TERM | SAC | 术语一致性 | 已重命名的旧术语引用 | ❌ |
+| **问题台账登记** | REG | video | 单一事实源 | `docs/ISSUES.md` 台账结构：🔴/🟡 区须含证据指针、✅ 区须含验证证据（R26） | ❌ |
+| **STATUS/ISSUES 一致性分工** | SIS | video | 单一事实源 | 状态面「还需要/阻塞」只放摘要+指针，禁表格化复制台账；计数一致与编号唯一（R27） | ❌ |
+| **计划文档结构闸** | PLAN | W2 | — | 计划文档结构：`marker_sections` 标记节 + `q_range` 内每条 Q 判定（适用/不适用）与依据 file:line + 全文禁 forbidden_literal + `review` 枚举（常量真源 `wiring-constants.json` `plan_doc` 节，缺失/解析异常 fail-closed；`--check plan_doc_structure` 显式跑、无视 enabled）。W4 起批次成员（frontmatter `task_type` 或继承节）必答 Q 集降为 `task_types` 子集 | ❌ |
+| **大规划分层闸** | PLAN | W4 | — | 批次内决策 ID 唯一（`PLAN-HIER-DUP`）+ 继承引用有定义（断链报红，B5 指标）+ 含决策表必含合流节（`PLAN-HIER-MERGE`）+ 合流节 `.md` 相对路径存在（`PLAN-HIER-MERGE-REF`）+ 成员 `task_type` ∈ 键集（`PLAN-HIER-TTYPE`）（常量真源 `plan-suite.constants.json`，缺失/坏 JSON fail-closed `PLAN-HIER-CONSTANTS`；`--check plan_doc_hierarchy` 显式跑、无视 enabled） | ❌ |
+| **评审记录首尾裸判定** | REVIEW | W5 | — | `docs/` 下评审/复核记录类文档（文件名白名单：含「独立复核记录」/以 `review-` 开头/含 `divergent-review`；文件名含「审核」的规划文档显式排除）：正文首、末非空行各须含裸判定 token（`PASS`/`FAIL` 独立成词，可带「判定：」前缀）且首尾一致——缺首 `RVHT-HEAD-MISSING` / 缺尾 `RVHT-TAIL-MISSING` / 不一致 `RVHT-MISMATCH`（`--check review_verdict_head_tail` 显式跑、无视 enabled；规格真源 `templates/review-gate/review-verdict-spec.md`（含回改纪律：仅补机读判定行，禁改原文结论）） | ❌ |
+| **收件箱完整性** | INBOX | G3 | — | 收件箱 `governance/inbox/tasks.jsonl`（含 `archive/*.jsonl`）：①重复 ID（`INBOX-DUP-ID`，活跃面）②归档复活（`INBOX-ARCHIVE-REVIVAL`，活跃行命中归档 ID 集合）③认领态回退（`INBOX-CLAIM-REGRESSION`：in-progress+owner → pending 无 owner 且**无显式消解事件**；三腿 = 调用检出 HEAD↔工作树 / HEAD↔index（`--staged`）/ 父提交↔合并结果（`HEAD^@` 或 `--base <ref>`））④不可判定 fail-closed（`INBOX-UNREADABLE` / `INBOX-REGRESS-UNDECIDABLE`）。非中央库仓无 `governance/inbox/tasks.jsonl` 即自动 no-op（TK-0072 跨检出编号真源 / TK-0073 运行态账本防护） | ❌ |
+
+> **「默认」列口径**（P2-1 订正；二轮 P2 再订正）：该列 = 内置**基础档**
+> `default-config.json` 的 `checks.<name>.enabled` 初值——✅ 表示缺省启用，
+> ❌ 表示缺省关（opt-in）。**⚠️ 三档并非等价**：`config.tier-light.json` 在本表
+> 各检查项的**启用状态**上与基础档一致（仅省略 `issues_registry` /
+> `status_issues_division` 两个 opt-in 键，键缺失 = 引擎 `.get(enabled, False)`
+> 即关，语义等同 off）；`config.tier-full.json` 在此基础上**批量覆写启用** opt-in
+> 项（实测：表中 `plan_doc_structure`、`review_verdict_head_tail` 在 tier-full
+> 里均为 `true`，`inbox_integrity`/`plan_doc_hierarchy` 仍为 `false`）。
+> **「已接入 verify 步」与「缺省启用」是两回事**：`inbox_integrity` /
+> `plan_doc_structure` / `plan_doc_hierarchy` / `review_verdict_head_tail`
+> 在基础档缺省都关，但中央库 `governance.py verify` 的 `plan-structure` 步用
+> `--check` **显式跑**（`--check` 无视 enabled 开关，tier 覆写与否不影响该步）。
+
+> **判据边界**（P2-5）：①重复 ID 只查**活跃面**——归档面内部同日重复（崩溃重跑
+> 产物）刻意不报；②「归档复活」= 活跃行命中归档 ID 集合（活跃 ∩ 归档），不是
+> 「活跃+归档全体去重」（归档面内部重复属归档面历史，见①）；③认领态回退腿的
+> 旧/新态**同取调用检出**（编号真源归主检出是另一条腿，两腿各自同源，禁跨源比对）；
+> ④认领态回退腿的显式消解豁免须**时序成立**——`released_date`/`escalated_date`
+> 不得早于旧态 `claimed_date`、亦不得晚于当前时刻（落在「旧态认领 → 新态」
+> 窗口内且非未来写入），事件日期缺失/不可解析、陈旧或未来事件一律不豁免
+> （fail-closed）。
+
+
+分层闸 finding code 全集（W4-A；含断链码，命名式 ID 闸按惯例只在围栏内列示例）：
+
+```text
+PLAN-HIER-DUP / PLAN-HIER-B5 / PLAN-HIER-MERGE / PLAN-HIER-MERGE-REF / PLAN-HIER-TTYPE / PLAN-HIER-CONSTANTS
+```
+
+
+> DEP = digital-employee-platform, SAC = SharpAutoCode, OX = ox, envoytask = 2026-08-15 实战反馈泛化
+> 「R10 维度」列对账 rules/common/10-doc-governance.md §5 的检查维度菜单；标 — 的为健康类检查，不属 R10 菜单。
+
+## 配置参考
+
+完整配置定义见 `default-config.json`：
+
+- **scan.include_dirs** — 扫描目录列表（支持 `.` 表示项目根）
+- **scan.classify_rules** — 目录正则 → 状态映射
+- **frontmatter.required_common** — 所有文档都必填的字段
+- **frontmatter.required_by_type** — 按 type 的必填字段
+- **frontmatter.allow_missing_frontmatter_in** — 允许无 frontmatter 的目录
+- **frontmatter.type_enum** — 允许的 type 值列表
+- **frontmatter.status_machine** — 每个 type 允许的 status 值列表
+- **frontmatter.id_patterns** — 每个 type 的 ID 格式 regex
+- **checks.\<name\>.enabled** — 是否启用该检查
+- **checks.\<name\>.severity** — 显式覆盖该检查的输出级别（ERROR/WARNING/INFO）；不配置 = 检查代码内默认级别；bool 简写（`"links": true`）不覆盖级别
+- **frontmatter.id_field** — doc_id 取自哪个 frontmatter 字段（默认 `id`；项目标准用 `doc_id` 等别名时配置）
+- **index_sync.readme_name / columns / columns_overrides / id_cell_pattern / collective_pattern / exempt** — 索引一致性检查的索引表结构（默认列序 id/链接/状态/版本；**列序判定优先级 = columns_overrides（按路径后缀覆写）> 索引表头自动映射 > 全局 columns**；集合行如 `ADR-001~009` 链接目录即覆盖目录内全部文档；exempt 为导航式根索引/元文档豁免名单；行含文档链接但 id 词法不符 → `INDEX-ID-SUSPECT` WARNING，不再静默跳过；列序限制：**每文件仅首个表头生效**（同文件多表共用该列序）；`--fix` 写回单元格按本行实际解析列序，非全局 columns）
+- **doc_governance.py 配置发现** — 不带 `--config` 时自动查找 `<项目>/config/doc-governance.json` → `<项目>/doc-governance.json`（与 check-html-doc 钩子同构），找不到才回退内置默认，报告头标明实际配置路径
+- **health.stale_days** — stale 阈值天数
+- **health.stale_source** — `mtime`（默认）| `git`（取最后提交时间，clone/checkout 重写 mtime 后仍准确；失败回退 mtime）
+- **health.max_doc_lines** — 文档行数上限
+- **references.patterns** — 引用模式 {名称: 正则}
+- **terminology.old_terms** — 旧术语映射 {旧术语: 新术语}
+- **checks.issues_registry.path** — 问题台账相对路径（R26；默认 `docs/ISSUES.md`）
+- **checks.status_issues_division.status_path / issues_path** — 状态面与台账面文档相对路径（R27；默认 `docs/STATUS.md` / `docs/ISSUES.md`）；两份文档须成对，启用即承诺建立
