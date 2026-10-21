@@ -36,13 +36,11 @@
 
 import argparse
 import json
-import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
-
 
 # ═══════════════════════════════════════════════
 # 默认配置（可被 --config 覆盖）
@@ -132,7 +130,7 @@ def parse_frontmatter(text: str) -> dict:
 def classify_file(filepath: Path, project_dir: Path, config: dict) -> str:
     """根据目录规则 + frontmatter 覆盖判断文档状态"""
     rel = str(filepath.relative_to(project_dir)).replace("\\", "/")
-    
+
     # 目录规则
     for pattern, status in config["classify_rules"]:
         if re.search(pattern, rel):
@@ -142,13 +140,13 @@ def classify_file(filepath: Path, project_dir: Path, config: dict) -> str:
             if fm and "status" in fm:
                 return fm["status"]
             return status
-    
+
     # frontmatter 状态
     text = filepath.read_text(encoding="utf-8", errors="replace")
     fm = parse_frontmatter(text)
     if fm and "status" in fm:
         return fm["status"]
-    
+
     return "unknown"
 
 
@@ -157,10 +155,10 @@ def check_frontmatter(filepath: Path, config: dict) -> list[dict]:
     issues = []
     text = filepath.read_text(encoding="utf-8", errors="replace")
     fm = parse_frontmatter(text)
-    
+
     if not fm:
         return [{"level": "ERROR", "code": "FM-MISSING", "message": "文档缺少 YAML frontmatter"}]
-    
+
     # 必填字段
     required = config["required_frontmatter_fields"]
     for field in required:
@@ -170,7 +168,7 @@ def check_frontmatter(filepath: Path, config: dict) -> list[dict]:
                 "code": "FM-FIELD-MISSING",
                 "message": f"frontmatter 缺少必填字段: {field}",
             })
-    
+
     # 过期日期检查
     for key in ("expiry", "expires", "expire"):
         if key in fm and fm[key]:
@@ -188,7 +186,7 @@ def check_frontmatter(filepath: Path, config: dict) -> list[dict]:
                     "code": "INVALID-DATE",
                     "message": f"日期格式无效: {fm[key]}（需 YYYY-MM-DD）",
                 })
-    
+
     return issues
 
 
@@ -196,12 +194,12 @@ def check_stale(filepath: Path, status: str, config: dict) -> list[dict]:
     """检查 stale 文档"""
     if status != "active":
         return []
-    
+
     now = datetime.now().timestamp()
     mtime = filepath.stat().st_mtime
     age_days = (now - mtime) / 86400
     stale_days = config["stale_days"]
-    
+
     if age_days > stale_days:
         return [{
             "level": "WARNING",
@@ -215,8 +213,7 @@ def check_old_terms(filepath: Path, project_dir: Path, config: dict) -> list[dic
     """检查旧术语引用"""
     if not config.get("old_terms"):
         return []
-    
-    rel = str(filepath.relative_to(project_dir)).replace("\\", "/")
+
     issues = []
     try:
         text = filepath.read_text(encoding="utf-8", errors="replace")
@@ -225,12 +222,12 @@ def check_old_terms(filepath: Path, project_dir: Path, config: dict) -> list[dic
             for i, line in enumerate(lines):
                 if re.search(rf'\b{re.escape(old_term)}\b', line):
                     # 跳过声明/映射行
-                    if re.search(rf'(旧.*{re.escape(old_term)}|{re.escape(old_term)}.*→|状态更新)', line):
+                    if re.search(rf'(旧.*{re.escape(old_term)}|{re.escape(old_term)}.*→|状态更新)', line):  # noqa: E501 —— f-string 不可安全拆分
                         continue
                     issues.append({
                         "level": "INFO",
                         "code": "OLD-TERM",
-                        "message": f"第 {i+1} 行: 旧术语 `{old_term}` → `{new_term}`: {line.strip()[:80]}",
+                        "message": f"第 {i+1} 行: 旧术语 `{old_term}` → `{new_term}`: {line.strip()[:80]}",  # noqa: E501 —— f-string 不可安全拆分
                     })
     except Exception as _exc:
         print(f"⚠️ 旧术语检查失败（该文件跳过）: {_exc}", file=sys.stderr)
@@ -251,7 +248,7 @@ def check_filepath_issues(filepath: Path, project_dir: Path) -> list[dict]:
     rel = str(filepath.relative_to(project_dir)).replace("\\", "/")
     # 检查空格（跨平台兼容）
     if " " in rel:
-        issues.append({"level": "WARNING", "code": "SPACE-IN-PATH", "message": "文件路径含空格，建议改用连字符"})
+        issues.append({"level": "WARNING", "code": "SPACE-IN-PATH", "message": "文件路径含空格，建议改用连字符"})  # noqa: E501 —— 长表达式/字符串不可安全折行
     return issues
 
 
@@ -260,13 +257,13 @@ def check_doc(filepath: Path, project_dir: Path, config: dict) -> dict:
     rel = str(filepath.relative_to(project_dir)).replace("\\", "/")
     all_issues = []
     status = classify_file(filepath, project_dir, config)
-    
+
     all_issues.extend(check_empty(filepath))
     all_issues.extend(check_filepath_issues(filepath, project_dir))
     all_issues.extend(check_frontmatter(filepath, config))
     all_issues.extend(check_stale(filepath, status, config))
     all_issues.extend(check_old_terms(filepath, project_dir, config))
-    
+
     return {
         "path": rel,
         "status": status,
@@ -284,7 +281,7 @@ def build_report(project_dir: Path, results: list[dict], config: dict) -> dict:
     counts = {"active": 0, "reference": 0, "deprecated": 0, "unknown": 0}
     by_level = {"ERROR": 0, "WARNING": 0, "INFO": 0, "total": 0}
     by_code = {}
-    
+
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
         for issue in r["issues"]:
@@ -293,12 +290,12 @@ def build_report(project_dir: Path, results: list[dict], config: dict) -> dict:
             by_level[level] = by_level.get(level, 0) + 1
             by_level["total"] = by_level.get("total", 0) + 1
             by_code[code] = by_code.get(code, 0) + 1
-    
+
     # 分类计数补零
     for s in ("active", "reference", "deprecated", "unknown"):
         if s not in counts:
             counts[s] = 0
-    
+
     return {
         "project": str(project_dir),
         "scanned_at": datetime.now().isoformat(),
@@ -342,25 +339,25 @@ def main():
     parser.add_argument("--output", help="输出报告路径")
     parser.add_argument("--config", help="自定义配置路径（JSON）")
     args = parser.parse_args()
-    
+
     project_dir = Path(args.project_dir).resolve()
     if not project_dir.is_dir():
         print(f"❌ 路径不存在: {project_dir}", file=sys.stderr)
         sys.exit(1)
-    
+
     config = load_config(args.config)
-    
+
     print(f"📂 扫描项目: {project_dir.name}")
     print(f"   路径: {project_dir}")
-    
+
     docs = find_docs(project_dir, config)
     print(f"   发现 {len(docs)} 个文档\n")
-    
+
     results = []
     for d in docs:
         result = check_doc(d, project_dir, config)
         results.append(result)
-        
+
         if args.verbose:
             issues = result["issues"]
             if issues:
@@ -370,9 +367,9 @@ def main():
                         continue
                     icon = LEVEL_ICONS.get(issue["level"], "•")
                     print(f"    {icon} [{issue['code']}] {issue['message']}")
-    
+
     report = build_report(project_dir, results, config)
-    
+
     # 输出报告
     hr = "=" * 50
     print(f"\n{hr}")
@@ -383,20 +380,20 @@ def main():
     print(f"  参考:     {report['status_counts']['reference']}")
     print(f"  已弃用:   {report['status_counts']['deprecated']}")
     print(f"  未分类:   {report['status_counts']['unknown']}")
-    print(f"")
+    print("")
     print(f"  ERROR:   {report['issue_counts'].get('ERROR', 0)}")
     print(f"  WARNING: {report['issue_counts'].get('WARNING', 0)}")
     print(f"  INFO:    {report['issue_counts'].get('INFO', 0)}")
-    
+
     if report["issue_by_code"]:
-        print(f"\n  问题分布:")
+        print("\n  问题分布:")
         for code, count in sorted(report["issue_by_code"].items()):
             print(f"    {code}: {count}")
-    
+
     # 输出详细问题列表
     error_results = [r for r in results if any(i["level"] == "ERROR" for i in r["issues"])]
     warning_results = [r for r in results if any(i["level"] == "WARNING" for i in r["issues"])]
-    
+
     if error_results:
         print(f"\n❌ ERROR 问题 ({len(error_results)} 个文件):")
         for r in error_results[:20]:
@@ -405,7 +402,7 @@ def main():
                     print(f"  • {r['path']}: [{i['code']}] {i['message']}")
         if len(error_results) > 20:
             print(f"  ... 还有 {len(error_results) - 20} 个文件")
-    
+
     if warning_results and not args.only_critical:
         print(f"\n⚠️ WARNING 问题 ({len(warning_results)} 个文件):")
         for r in warning_results[:15]:
@@ -414,7 +411,7 @@ def main():
                     print(f"  • {r['path']}: [{i['code']}] {i['message']}")
         if len(warning_results) > 15:
             print(f"  ... 还有 {len(warning_results) - 15} 个文件")
-    
+
     # 保存报告
     if args.output:
         output_path = Path(args.output)
@@ -422,7 +419,7 @@ def main():
         report["details"] = results
         output_path.write_text(json.dumps(report, indent=2, ensure_ascii=False))
         print(f"\n📝 报告已保存: {output_path}")
-    
+
     print()
     return 1 if report["has_errors"] else 0
 

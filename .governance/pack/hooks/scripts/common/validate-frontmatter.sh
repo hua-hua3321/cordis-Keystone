@@ -3,6 +3,8 @@
 #
 # 仅当 staged 区含 candidates/ 或 rules/ 文件时触发，
 # 调用 scripts/validate_frontmatter.py 强制执行 governance/SCHEMA.md 契约。
+# DOC-096 批B：经 filter_added_diagnostics 只拦本次新增行上的诊断
+# （存量问题 warn 不拦——filter-mode=added 在钩子链默认生效）。
 #
 # 安装：由 hook-runner.sh 自动调度
 # 配置：.governance/hooks.json 中 "pre-commit" 列表包含此 hook
@@ -45,9 +47,23 @@ if [ -z "$PYTHON" ]; then
     _cg_fail_closed validate-frontmatter "未找到 python3/python 解释器"
 fi
 
-echo "  → Frontmatter 契约校验..."
+echo "  → Frontmatter 契约校验（新增行过滤）..."
 cd "$REPO_ROOT"
-$PYTHON "$SCRIPT" --quiet || {
-    echo "  ❌ Frontmatter 校验失败，提交被阻断。详见 governance/SCHEMA.md。"
-    exit 1
-}
+# DOC-096 批B：诊断 JSON + 只拦新增行；非 JSON/不可执行 fail-closed
+FILTER="$REPO_ROOT/hooks/scripts/common/filter_added_diagnostics.py"
+if [ ! -f "$FILTER" ] && [ -n "$CG_ROOT" ]; then
+    FILTER="$CG_ROOT/hooks/scripts/common/filter_added_diagnostics.py"
+fi
+if [ -f "$FILTER" ]; then
+    $PYTHON "$FILTER" --repo "$REPO_ROOT" --label validate-frontmatter -- \
+        $PYTHON "$SCRIPT" --diagnostics-json || {
+        echo "  ❌ Frontmatter 校验失败（新增行），提交被阻断。详见 governance/SCHEMA.md。"
+        exit 1
+    }
+else
+    # 过滤器缺失：退回全量校验（fail-closed，不静默放行）
+    $PYTHON "$SCRIPT" --quiet || {
+        echo "  ❌ Frontmatter 校验失败，提交被阻断。详见 governance/SCHEMA.md。"
+        exit 1
+    }
+fi

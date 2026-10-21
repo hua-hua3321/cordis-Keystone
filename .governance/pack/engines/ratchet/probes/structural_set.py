@@ -24,19 +24,28 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 
 try:  # 包模式
-    from engines.ratchet.probes._common import (build_report, compile_pattern,
-                                                gc, match_timeout, rc,
-                                                read_text_checked,
-                                                resolve_target)
+    from engines.ratchet.probes._common import (
+        build_report,
+        compile_pattern,
+        gc,
+        match_timeout,
+        rc,
+        read_text_checked,
+        resolve_target,
+    )
 except ImportError:  # discover 平铺模式
-    from engines.ratchet.probes._common import (build_report, compile_pattern,
-                                                gc, match_timeout, rc,
-                                                read_text_checked,
-                                                resolve_target)
+    from engines.ratchet.probes._common import (
+        build_report,
+        compile_pattern,
+        gc,
+        match_timeout,
+        rc,
+        read_text_checked,
+        resolve_target,
+    )
 
 SEMANTICS = ("set",)
 EXTRACTOR_KINDS = ("regex_groups", "line_tokens", "literal")
@@ -147,7 +156,7 @@ def _extract(source_name: str, spec, root: Path) -> set[str]:
                     raise gc.ContractError(
                         f"源 {source_name!r} 目录累计文本超上限 "
                         f"（>{MAX_DIR_TEXT_BYTES} 字节，审核单16-02）")
-                texts.append((f.name, tx))  # noqa: 保留文件名供顶层错误定位
+                texts.append((f.name, tx))  # 保留文件名供顶层错误定位
         else:
             # 审核单18-02：单文件读前 stat 预检（与 failure_count 17-04
             # 同口径——超限不先吃满内存）
@@ -293,7 +302,6 @@ def check(targets: list[str], baseline, config: dict) -> dict:
 
     # 集合代数：base 并集 − minus 并集；集合可引用其它集合（拓扑序简单
     # 处理：先源后集合，集合引用集合时按声明序求值）
-    order = list(sets_spec)
     for set_name, expr in sets_spec.items():
         if not isinstance(expr, dict) or "base" not in expr:
             raise gc.ContractError(

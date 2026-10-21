@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -85,7 +84,7 @@ def check_registration(project_dir: Path, central_gov_path: str,
     registered = any(p.get("name") == name for p in projects)
     if not registered:
         hint = ("" if project_name else
-                f"（按目录名 `{project_dir.name}` 判定；若目录名≠注册名，请用 --project-name 显式指定）")
+                f"（按目录名 `{project_dir.name}` 判定；若目录名≠注册名，请用 --project-name 显式指定）")  # noqa: E501 —— f-string 不可安全拆分
         issues.append(f"项目 '{name}' 未注册到 active-projects.json{hint}")
     return issues
 
@@ -106,7 +105,7 @@ def main():
     parser.add_argument("--project-dir", required=True, help="项目根目录")
     parser.add_argument("--project-name", default=None,
                         help="注册名（默认取 --project-dir 的目录名）。worktree 检出、临时克隆、"
-                             "改名检出等「目录名 ≠ 注册名」时必须显式指定，否则假报「未注册」（I-032）")
+                             "改名检出等「目录名 ≠ 注册名」时必须显式指定，否则假报「未注册」（I-032）")  # noqa: E501 —— 长表达式/字符串不可安全折行
     parser.add_argument("--fix", action="store_true", help="自动修复")
     parser.add_argument("--verbose", action="store_true", help="详细输出")
     args = parser.parse_args()

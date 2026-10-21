@@ -15,7 +15,6 @@ Post-edit hook: remind to run graphify update after code changes.
 """
 
 import argparse
-import os
 import sys
 from pathlib import Path
 

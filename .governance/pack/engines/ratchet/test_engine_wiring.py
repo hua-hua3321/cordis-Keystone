@@ -278,7 +278,6 @@ class TestTK0044GoldenRecordPlaceholder(unittest.TestCase):
         "(missing)" 覆盖；存活维写回真实摘要。"""
         import hashlib
 
-        import engines.lib.ratchet_core as rcm
         f = self.tmp / "keep.txt"
         f.write_text("v1", encoding="utf-8")
         sha = hashlib.sha256(f.read_bytes()).hexdigest()

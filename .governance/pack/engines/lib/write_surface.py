@@ -30,7 +30,7 @@ import ast
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 # ── 版本（任一检测语义变更即 +1；基线里记录，不匹配即 error 语义）──
@@ -255,7 +255,6 @@ def iter_scan_files(root: Path) -> list[Path]:
         if rel_of(root, path) in ignored:
             continue
 
-        name = path.name
         ext = path.suffix.lower()
         if ext == ".tpl":
             ext = Path(path.stem).suffix.lower()   # a.py.tpl → .py
@@ -464,7 +463,7 @@ def _py_sites_in_body(body: list[ast.stmt], text: str,
     hits: list[tuple[str, int]] = []
 
     class _V(ast.NodeVisitor):
-        def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
+        def visit_Call(self, node: ast.Call) -> None:
             prim = self._classify(node)
             if prim:
                 hits.append((prim, node.lineno))
@@ -803,7 +802,6 @@ def process_targets(text: str) -> set[str]:
     漏掉的目标由「已知不可检形态」如实声明。
     """
     out: set[str] = set()
-    pattern = _QUOTED_RE
     for m in _QUOTED_RE.finditer(text):
         tok = m.group(1).strip()
         if _TARGET_TOKEN_RE.match(tok):
@@ -854,7 +852,7 @@ def subprocess_closure_issues(root: Path, rel: str, text: str,
         if t in classified or delegated:
             continue
         try:
-            sub_text = snapshot.read_text(f) if snapshot is not None else f.read_text(encoding="utf-8")
+            snapshot.read_text(f) if snapshot is not None else f.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         sites = snapshot.sites(f) if snapshot is not None else detect_file_sites(root, f)

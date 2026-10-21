@@ -96,7 +96,7 @@ def _caller_modules(skip: int = 0) -> list[str]:
     避免再触发事件）。
     """
     out: list[str] = []
-    f = sys._getframe(1)  # noqa: SLF001 - 审计钩子内部必须极简
+    f = sys._getframe(1)
     while f is not None:
         out.append(f.f_code.co_filename)
         f = f.f_back
@@ -312,7 +312,7 @@ def run_worker(payload: dict) -> int:
         if fn is None:
             raise AttributeError(f"{payload['script']} 无 {fname}() 入口")
         fn()
-    except BaseException as exc:  # noqa: BLE001 - 目标异常要如实记录
+    except BaseException as exc:
         err = f"{type(exc).__name__}: {exc}"
     finally:
         sys.argv = old_argv

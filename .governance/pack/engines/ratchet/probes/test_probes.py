@@ -24,14 +24,27 @@ _REPO = Path(__file__).resolve().parents[3]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from engines.lib import gate_contract as gc  # noqa: E402
-from engines.lib import boundary as bd  # noqa: E402
-from engines.lib import testsupport as ts  # noqa: E402
-from engines.ratchet.probes import dead_code, dep_exports  # noqa: E402
-from engines.ratchet.probes import golden_file, line_count  # noqa: E402
-from engines.ratchet.probes import _common as pcommon  # noqa: E402
-from engines.ratchet.probes import pattern_count, vocab_count  # noqa: E402
-from engines.dead_code_ratchet import DeadCodeRatchet  # noqa: E402
+from engines.dead_code_ratchet import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    DeadCodeRatchet,
+)
+from engines.lib import boundary as bd  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+from engines.lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    gate_contract as gc,
+)
+from engines.lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    testsupport as ts,
+)
+from engines.ratchet.probes import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    _common as pcommon,
+)
+from engines.ratchet.probes import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    dead_code,
+    dep_exports,
+    golden_file,
+    line_count,
+    pattern_count,
+    vocab_count,
+)
 
 
 def _mkcorpus():
@@ -318,8 +331,9 @@ class TestScanDomainAndRedos(unittest.TestCase):
 
     def test_match_timeout_raises_contract_error(self):
         """WB6-01 运行时兜底：SIGALRM 超时 → ContractError。"""
-        from engines.ratchet.probes import _common
         import time
+
+        from engines.ratchet.probes import _common
         with _common.match_timeout(1):
             with self.assertRaises(gc.ContractError):
                 time.sleep(2)

@@ -84,14 +84,12 @@ doc_verify_html.py — 结构化 HTML 文档校验器（DOC-021）。
 #
 """
 
-from __future__ import annotations
-
 # ═══════════════════════════════════════════════════════════
 # DOC-025 评审收敛闸（--rev-gate）契约
 # ═══════════════════════════════════════════════════════════
-# 三层内嵌结构（详见规范 §九·执行文档评审循环 附录 / 示例 docs/plans/DOC-025-rev-history-example.html）：
+# 三层内嵌结构（详见规范 §九·执行文档评审循环 附录 / 示例 docs/plans/DOC-025-rev-history-example.html）：  # noqa: E501 —— 注释超宽
 #   1. 元素级修订状态：可审核元素带 data-rev（修订次数）+ data-status（open/resolved/wontfix）；
-#   2. 元素内嵌折叠历史：目标元素内部末尾 <details id="rev-history-<元素id>">（summary=rev.N·日期·回应意见号）；
+#   2. 元素内嵌折叠历史：目标元素内部末尾 <details id="rev-history-<元素id>">（summary=rev.N·日期·回应意见号）；  # noqa: E501 —— 注释超宽
 #   3. 文档尾部聚合台账：<section id="rev-ledger"><table> 行 tr 带 data-severity/data-status。
 # **台账行单元格顺序约定**（机械解析依据，缺格或乱序=校验失败）：
 #   第1格=意见号 · 第2格=元素id · 第3格=级别(P0/P1/P2) · 第4格=主题 · 第5格=状态。
@@ -108,7 +106,6 @@ from __future__ import annotations
 #   - data-rev 元素若 data-status=open，台账必须有同元素且同 severity 的
 #     open 行（防漏记）。
 # 全部通过 → 打印「评审收敛：P0/P1 全部 resolved」。
-
 from __future__ import annotations
 
 import argparse
@@ -122,10 +119,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from engines.doc_gate.html_doc_lib import (  # noqa: E402
-    FORMAT_ID, check_fragments, check_id_grammar, check_meta, parse_structured,
+from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    check_fragments,
+    check_id_grammar,
+    check_meta,
+    parse_structured,
 )
-
 
 FIX_HINT = "（修复入口：doc_edit.py --no-verify set-meta <KEY> <VALUE> 同步双写）"
 

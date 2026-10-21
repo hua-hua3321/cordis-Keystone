@@ -1,3 +1,4 @@
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 """sentinel/engine — 模块域②：审计→门禁（DOC-031 §7 第 4 步收编）。
 
 收编对象（方案 §2.1 域②）：mimosa_fp_sentinel 的**架构模式与通用逻辑**——
@@ -19,9 +20,8 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from datetime import date, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Callable, Literal
 
 try:  # 包模式
@@ -299,7 +299,7 @@ def run(registry: Registry, ctx: object, allowlist: Allowlist) -> dict:
             r = spec.fn(ctx)
         except gc.ContractError:
             raise
-        except Exception as exc:  # noqa: BLE001 检查器异常边界归一（WB14-03①）
+        except Exception as exc:
             raise gc.ContractError(
                 f"{spec.check_id}: 检查器执行异常归 error 语义："
                 f"{type(exc).__name__}: {exc}") from exc

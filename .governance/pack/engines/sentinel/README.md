@@ -1,3 +1,11 @@
+---
+id: ENG-SENTINEL-README
+title: sentinel/engine 项目侧 CheckSpec 建表跑法
+type: reference
+status: active
+date: 2026-10-21
+---
+
 # sentinel/engine — 项目侧 CheckSpec 建表跑法（R36 调用点接线文档）
 
 > 面向**项目侧**接线人（hook/CI 调用方）。引擎本体 `engine.py` 无 CLI 是设计：

@@ -11,6 +11,9 @@ render_issues 严格校验；doc-health 已退役）。本模块以**显式模�
 - body=True：结果含 `_body`（frontmatter 后正文；strip_body 控制是否 strip）；
 - skip_special=True：跳过缩进/`|`/`#` 起始行（md_to_html 口径）；
 - strict=True：无起始行/含无冒号行抛 ValueError（render_issues 口径）。
+
+DOC-097 批A″：默认路径容忍 BOM；`split` 以**原文坐标**返回围栏切片
+（span 含 BOM；与 revise-rule 既有 bom_len 拼接语义等价）。
 """
 from __future__ import annotations
 
@@ -20,12 +23,60 @@ _FM_RE = re.compile(r"^---\s*\n(.*?)\n?---\s*\n?(.*)", re.DOTALL)
 _DGL_RE = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)
 _MD_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$")
+# 仅围栏（不含正文）——CRLF 容忍；闭合 --- 后须换行或 EOF（对齐 revise-rule R7）
+_FM_FENCE_RE = re.compile(
+    r"\A---[ \t]*\r?\n(?:.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_BOM = "﻿"
+
+
+def _strip_bom(text: str) -> tuple[str, int]:
+    """剥前缀 BOM（可连续多个——DOC-097 P2：双 BOM 仍须命中围栏）。"""
+    n = 0
+    while text[n:n + 1] == _BOM:
+        n += 1
+    return text[n:], n
+
+
+def split(text: str, *, profile: str | None = None
+          ) -> tuple[str, str, tuple[int, int]]:
+    """切分 frontmatter 与正文。span 为**原文坐标** (fm_start, fm_end)。
+
+    - fm_raw：含 BOM（若有）+ 开闭围栏的原文切片；无围栏时为空串；
+    - body：围栏之后的原文（无围栏时为去掉 BOM 后的全文——与 parse(body=True) 一致前先看 span）；
+    - span：fm 在原文中的 [start, end)；无围栏时 (0, 0)。
+
+    默认 profile 对 BOM/CRLF 容忍（**连续多个 BOM 一并剥**）；`dgl`/`md`
+    保持各自历史正则（仅额外剥 BOM）。
+    """
+    scan, bom_len = _strip_bom(text)
+
+    if profile == "dgl":
+        m = _DGL_RE.match(scan)
+        if not m:
+            return "", text[bom_len:], (0, 0)
+        # dgl 正则不含围栏后换行之后的 body 起点 = m.end()
+        fm_end = bom_len + m.start(2)
+        return text[:fm_end], text[fm_end:], (0, fm_end)
+
+    if profile == "md":
+        m = _MD_RE.match(scan)
+        if not m:
+            return "", text[bom_len:], (0, 0)
+        fm_end = bom_len + m.end()
+        return text[:fm_end], text[fm_end:], (0, fm_end)
+
+    m = _FM_FENCE_RE.match(scan)
+    if not m:
+        return "", text[bom_len:], (0, 0)
+    fm_end = bom_len + m.end()
+    return text[:fm_end], text[fm_end:], (0, fm_end)
 
 
 def parse(text: str, *, typed: bool = False, body: bool = False,
           strip_body: bool = True, skip_special: bool = False,
           strict: bool = False, strip_quotes: bool = False,
           profile: str | None = None) -> dict:
+    text, _ = _strip_bom(text)
     data: dict = {}
     if profile == "dgl":
         m = _DGL_RE.match(text)

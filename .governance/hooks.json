@@ -6,6 +6,8 @@
     "validate-frontmatter",
     "dotnet-build",
     "secret-scan",
+    "check-style-danger",
+    "check-pack-bump",
     "dotnet-helper-ban",
     "dotnet-di-check",
     "dotnet-god-class-check",

@@ -36,6 +36,9 @@ done
 # P2⑦（TK-0059 R2）：旧实现 `dirname $GATE/../..` 得**仓根父目录**（对中央态
 # 是仓库上一级，注释却称仓根），属埋雷——现取 `dirname $GATE/..` 即 engines
 # 的父目录，两态都对。
+source "$(dirname "${BASH_SOURCE[0]}")/_staged_paths_gate.sh"
+_cg_require_staged_paths check-agents-preservation \
+    '^AGENTS\.md$|^templates/AGENTS\.md\.tpl$'
 GATE_ROOT=$(cd "$(dirname "$GATE")/.." && pwd)
 PYTHONPATH="$GATE_ROOT${PYTHONPATH:+:$PYTHONPATH}" \
     "$PYTHON" "$GATE" --repo "$REPO_ROOT" --staged

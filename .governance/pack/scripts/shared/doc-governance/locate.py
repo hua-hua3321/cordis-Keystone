@@ -55,14 +55,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from engines.doc_gate.doc_verify_html import (  # noqa: E402
+from engines.doc_gate.doc_verify_html import (
     _CLAUSE_SPLIT_RE,
     _canon_excluded,
     _canon_nearest_id,
     _canon_scan_units,
     load_canonical_registry,
 )
-from engines.doc_gate.html_doc_lib import parse_structured  # noqa: E402
+from engines.doc_gate.html_doc_lib import parse_structured
 
 CONTEXT_MAX = 80
 
@@ -182,7 +182,7 @@ def detect_grep(doc, needle: str) -> list[dict]:
                 break
             out.append(_cand(
                 "grep", _canon_nearest_id(anchor), "advisory",
-                f"子串命中（仅辅助线索，D-1 口径文本匹配不可靠，以 id 为准）",
+                "子串命中（仅辅助线索，D-1 口径文本匹配不可靠，以 id 为准）",
                 context=_excerpt(txt, pos), advisory=True))
             start = pos + max(1, len(needle))
     return out

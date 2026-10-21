@@ -13,12 +13,16 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from engines.ratchet.probes._common import (build_report, gc,
-                                            rc, compile_pattern,
-                                            match_timeout,
-                                            read_text_checked,
-                                            resolve_target,
-                                            strip_line_comment_cs)
+from engines.ratchet.probes._common import (
+    build_report,
+    compile_pattern,
+    gc,
+    match_timeout,
+    rc,
+    read_text_checked,
+    resolve_target,
+    strip_line_comment_cs,
+)
 
 SEMANTICS = ("count",)
 

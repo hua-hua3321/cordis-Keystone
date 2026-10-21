@@ -36,15 +36,23 @@ import re
 import sys
 
 try:  # 包模式
-    from engines.ratchet.probes._common import (build_report, gc, rc,
-                                                match_timeout,
-                                                read_text_checked,
-                                                resolve_target)
+    from engines.ratchet.probes._common import (
+        build_report,
+        gc,
+        match_timeout,
+        rc,
+        read_text_checked,
+        resolve_target,
+    )
 except ImportError:  # discover 平铺模式
-    from engines.ratchet.probes._common import (build_report, gc, rc,
-                                                match_timeout,
-                                                read_text_checked,
-                                                resolve_target)
+    from engines.ratchet.probes._common import (
+        build_report,
+        gc,
+        match_timeout,
+        rc,
+        read_text_checked,
+        resolve_target,
+    )
 
 REPORT_SOURCES = ("unittest", "pytest_json", "dotnet_output")
 SEMANTICS = ("count",)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 # ============================================================
 # 来源：提取自 envoytask（2026-08-22）—— 归属：套 A 通用规则配套脚本
 # 用途：ts-js 项目 pre-commit 任务规划校验（五要素 + 拷问摘要 + 证据指针）
@@ -57,7 +58,8 @@ def _detect_repo_root() -> Path:
         ).stdout.strip()
         if root:
             return Path(root)
-    except (OSError, subprocess.SubprocessError) as _exc:  # Arm-K 刻意降级：无 git/非仓环境，回落脚本锚点（正常提交流程走不到此分支）
+    # Arm-K 刻意降级：无 git/非仓环境，回落脚本锚点（正常提交流程走不到此分支）
+    except (OSError, subprocess.SubprocessError) as _exc:
         print(f"[task-plan-check] ⚠️ git 根解析失败（{_exc}），回落脚本位置推导", file=sys.stderr)
     # 兜底：本真源位于 <central>/scripts/shared/ts-js/ ⇒ 上溯 3 级到中央仓根
     # （复核 N6：原 .parent.parent 只到 shared/，必然找不到常量文件）

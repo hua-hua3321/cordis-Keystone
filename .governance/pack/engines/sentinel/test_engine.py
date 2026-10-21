@@ -19,12 +19,12 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 try:  # 包模式
-    from engines.lib import gate_contract as gc
     from engines.lib import boundary as bd
+    from engines.lib import gate_contract as gc
     from engines.sentinel import engine as se
 except ImportError:  # discover 平铺模式
-    from engines.lib import gate_contract as gc
     from engines.lib import boundary as bd
+    from engines.lib import gate_contract as gc
     from engines.sentinel import engine as se
 
 

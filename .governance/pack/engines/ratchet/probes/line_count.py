@@ -12,9 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engines.ratchet.probes._common import (build_report, gc,
-                                            rc, read_text_checked,
-                                            resolve_target)
+from engines.ratchet.probes._common import build_report, gc, rc, read_text_checked, resolve_target
 
 SEMANTICS = ("count",)
 

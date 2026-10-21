@@ -17,15 +17,12 @@ import sys
 from pathlib import Path
 
 try:  # 包模式
-    from engines.verdict_verify.engine import (CLOSED_STATUSES, FAMILY_KEYWORDS,
-                                               ID_RE, PERIOD_RE)
+    from engines.verdict_verify.engine import CLOSED_STATUSES, FAMILY_KEYWORDS, ID_RE, PERIOD_RE
 except ImportError:  # discover 平铺模式：bootstrap 仓根
     _ROOT = str(Path(__file__).resolve().parents[2])
     if _ROOT not in sys.path:
         sys.path.insert(0, _ROOT)
-    from engines.verdict_verify.engine import (CLOSED_STATUSES,
-                                               FAMILY_KEYWORDS, ID_RE,
-                                               PERIOD_RE)
+    from engines.verdict_verify.engine import CLOSED_STATUSES, FAMILY_KEYWORDS, ID_RE, PERIOD_RE
 
 # 期式之外的行内关闭声明词（ISSUES 台账口语形态）
 _INLINE_CLOSED = ("已修", "已修复", "已关闭", "已解决", "已落地", "已执行")

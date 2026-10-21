@@ -14,8 +14,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from engines.ratchet.probes._common import build_report, \
-    gc, resolve_target
+from engines.ratchet.probes._common import build_report, gc, resolve_target
 
 SEMANTICS = ("snapshot",)
 

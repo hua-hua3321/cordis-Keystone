@@ -68,7 +68,8 @@ s = data['summary']
 
 # 需要 LLM 判断的问题类型
 judgment_codes = {'OLD-TERM', 'REF-UNDEFINED', 'STALE', 'SUPERSEDED-BY-NOT-FOUND',
-                  'SUPERSEDES-NOT-BIDIRECTIONAL', 'ANCHOR-NOT-FOUND'}
+                  'SUPERSEDES-NOT-BIDIRECTIONAL', 'ANCHOR-NOT-FOUND',
+                  'ANCHOR-TARGET-UNINDEXED'}
 
 judgment_items = [f for f in data['findings'] if f['code'] in judgment_codes]
 mechanical_items = [f for f in data['findings'] if f['code'] not in judgment_codes]

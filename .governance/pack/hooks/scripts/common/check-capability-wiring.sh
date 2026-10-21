@@ -16,6 +16,9 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo .)
 source "$(dirname "${BASH_SOURCE[0]}")/_locate-central.sh"
 CG_ROOT="$(_cg_root "${BASH_SOURCE[0]}")" || _cg_fail_closed check-capability-wiring "中央治理库定位失败"
 
+source "$(dirname "${BASH_SOURCE[0]}")/_staged_paths_gate.sh"
+_cg_require_staged_paths check-capability-wiring \
+    '^scripts/|^engines/|^config/|^\.governance/|^hooks/|^docs/|^README|^AGENTS\.md'
 CHECK="$REPO_ROOT/scripts/check-capability-wiring.py"
 [ -f "$CHECK" ] || CHECK="$CG_ROOT/scripts/check-capability-wiring.py"
 [ -f "$CHECK" ] || _cg_fail_closed check-capability-wiring "检查器 check-capability-wiring.py 未找到"

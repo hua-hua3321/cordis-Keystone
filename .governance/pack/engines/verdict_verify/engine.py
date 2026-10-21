@@ -53,8 +53,7 @@ from pathlib import Path
 try:  # 包模式
     from engines import commit_msg_gate as cmg
     from engines.lib import gate_contract as gc
-    from engines.ratchet.probes._common import (EXIT_CODE_FOR_VERDICT,
-                                                now_ts, rc)
+    from engines.ratchet.probes._common import EXIT_CODE_FOR_VERDICT, now_ts, rc
     from engines.verdict_verify import family_fanout as ff
 except ImportError:  # discover 平铺模式：bootstrap 仓根
     _ROOT = str(Path(__file__).resolve().parents[2])
@@ -62,8 +61,7 @@ except ImportError:  # discover 平铺模式：bootstrap 仓根
         sys.path.insert(0, _ROOT)
     from engines import commit_msg_gate as cmg
     from engines.lib import gate_contract as gc
-    from engines.ratchet.probes._common import (EXIT_CODE_FOR_VERDICT,
-                                                now_ts, rc)
+    from engines.ratchet.probes._common import EXIT_CODE_FOR_VERDICT, now_ts, rc
     from engines.verdict_verify import family_fanout as ff
 
 # ── 期式解析 ─────────────────────────────────────────────────────

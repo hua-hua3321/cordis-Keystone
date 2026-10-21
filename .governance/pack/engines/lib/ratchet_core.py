@@ -18,15 +18,38 @@ import json
 from pathlib import Path
 
 try:  # 包模式（engines.lib.ratchet_core）
-    from .gate_contract import (ContractError, LockConflict,  # noqa: F401
-                                aggregate_verdict, atomic_write_json,
-                                make_report, new_lock_stamp,
-                                render_report_line)
+    # 本模块自用：ContractError / atomic_write_json / new_lock_stamp。
+    # 其余为对 gate_contract 的 re-export——下游经 `rc.aggregate_verdict`
+    # 等访问（见 probes/_common）；__all__ 标记 re-export（F401）。
+    from .gate_contract import (
+        ContractError,
+        LockConflict,
+        aggregate_verdict,
+        atomic_write_json,
+        make_report,
+        new_lock_stamp,
+        render_report_line,
+    )
 except ImportError:  # discover 平铺模式
-    from gate_contract import (ContractError, LockConflict,  # noqa: F401
-                               aggregate_verdict, atomic_write_json,
-                               make_report, new_lock_stamp,
-                               render_report_line)
+    from gate_contract import (
+        ContractError,
+        LockConflict,
+        aggregate_verdict,
+        atomic_write_json,
+        make_report,
+        new_lock_stamp,
+        render_report_line,
+    )
+
+__all__ = [
+    "ContractError",
+    "LockConflict",
+    "aggregate_verdict",
+    "atomic_write_json",
+    "make_report",
+    "new_lock_stamp",
+    "render_report_line",
+]
 
 SEMANTICS_COUNT = "count"
 SEMANTICS_SET = "set"
@@ -54,7 +77,7 @@ def load_baseline(path: Path) -> dict:
         # 虚拟化环境下 exists 探测可能假阴性），直接 open 以
         # FileNotFoundError 归一缺失语义
         doc = json.loads(p.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
+    except FileNotFoundError:
         raise BaselineError(f"基线缺失：{p}（error 语义，exit 2）") from None
     except json.JSONDecodeError as exc:
         raise BaselineError(f"基线 JSON 损坏：{p}: {exc}") from exc
@@ -217,7 +240,7 @@ def record_baseline(path: Path, old_doc: dict, probe: str,
     probes = old_doc.get("probes") if isinstance(old_doc, dict) else None
     if not isinstance(probes, dict) or probe not in probes:
         raise ContractError(
-            f"--record 未知 probe: {probe!r}（基线 probes={sorted(probes) if isinstance(probes, dict) else type(probes).__name__}）")
+            f"--record 未知 probe: {probe!r}（基线 probes={sorted(probes) if isinstance(probes, dict) else type(probes).__name__}）")  # noqa: E501 —— f-string 不可安全拆分
     if not isinstance(probes[probe], dict):
         # WB4-06：probe 条目形态防呆（非 dict 条目不再隐式续走 .get 崩溃）
         raise ContractError(

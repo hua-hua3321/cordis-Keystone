@@ -20,11 +20,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engines.ratchet.probes._common import (build_report, gc,
-                                            rc, compile_pattern,
-                                            match_timeout,
-                                            read_text_checked,
-                                            resolve_target, strip_line)
+from engines.ratchet.probes._common import (
+    build_report,
+    compile_pattern,
+    gc,
+    match_timeout,
+    rc,
+    read_text_checked,
+    resolve_target,
+    strip_line,
+)
 
 SEMANTICS = ("count", "set")  # 本探针声明支持的双语义（U-05）
 
@@ -37,7 +42,7 @@ def _iter_lines(path: Path, comment_style: str):
 
 def count_in_file(path: Path, rx, comment_style: str) -> int:
     with match_timeout():
-        return sum(len(rx.findall(l)) for l in _iter_lines(path, comment_style))
+        return sum(len(rx.findall(ln)) for ln in _iter_lines(path, comment_style))
 
 
 def lines_in_file(path: Path, rx, comment_style: str) -> list[str]:

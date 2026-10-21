@@ -15,7 +15,7 @@ date: 2026-10-11
 ## 设计原则
 
 1. **配置驱动** — 项目特有规则（类型枚举、ID 格式、状态机）写在 JSON 配置里，不改脚本
-2. **模块化** — 25 个检查项各自独立，可在配置中启用/禁用
+2. **模块化** — 26 个检查项各自独立，可在配置中启用/禁用
 3. **零外部依赖** — 纯 Python stdlib，无需 pip install
 4. **多输出格式** — Human 可读 + JSON（Agent 友好）
 5. **跨项目** — 不包含任何项目特有逻辑
@@ -204,7 +204,11 @@ PLAN-HIER-DUP / PLAN-HIER-B5 / PLAN-HIER-MERGE / PLAN-HIER-MERGE-REF / PLAN-HIER
 - **checks.\<name\>.enabled** — 是否启用该检查
 - **checks.\<name\>.severity** — 显式覆盖该检查的输出级别（ERROR/WARNING/INFO）；不配置 = 检查代码内默认级别；bool 简写（`"links": true`）不覆盖级别
 - **frontmatter.id_field** — doc_id 取自哪个 frontmatter 字段（默认 `id`；项目标准用 `doc_id` 等别名时配置）
-- **index_sync.readme_name / columns / columns_overrides / id_cell_pattern / collective_pattern / exempt** — 索引一致性检查的索引表结构（默认列序 id/链接/状态/版本；**列序判定优先级 = columns_overrides（按路径后缀覆写）> 索引表头自动映射 > 全局 columns**；集合行如 `ADR-001~009` 链接目录即覆盖目录内全部文档；exempt 为导航式根索引/元文档豁免名单；行含文档链接但 id 词法不符 → `INDEX-ID-SUSPECT` WARNING，不再静默跳过；列序限制：**每文件仅首个表头生效**（同文件多表共用该列序）；`--fix` 写回单元格按本行实际解析列序，非全局 columns）
+- **index_sync.readme_name / columns / columns_overrides / id_cell_pattern / collective_pattern / exempt** — 索引一致性检查的索引表结构（默认列序 id/链接/状态/版本；**列序判定优先级 = columns_overrides（按路径后缀覆写）> 索引表头自动映射 > 全局 columns**；集合行如 `ADR-001~009` 链接目录即覆盖目录内全部文档；exempt 为导航式根索引/元文档豁免名单；行含文档链接但 id 词法不符 → `INDEX-ID-SUSPECT` WARNING，不再静默跳过；**列序按表逐张计算**（同文件多表各用自己的表头解析，图例/速查表不会被当作文档索引表）；`--auto-index` 只在「表头可直接映射四核心列」或 `columns_overrides` 显式指定的表插入，fenced code block 内的示例表不参与；`--fix` 写回单元格按本行实际解析列序，非全局 columns）
+- **index_sync.html_sources** — IDX 旁路结构化 html 的采集 glob（默认 `["docs/**/*.html"]`；`[]` = 显式关闭）。**须为项目内相对 glob 的字符串 list**：写成字符串或绝对 glob 会产 `INDEX-HTML-SOURCES` ERROR（fail-loud，不再静默关闭/裸崩）。
+- **index_sync.baseline_path** — 索引 baseline（默认 `.governance/baselines/doc-index-sync.json`）。`--record-baseline` 当次把已记录违例降级为 INFO（显式放宽本身 exit 0），同次新违例仍以 ERROR 阻断；`INDEX-BASELINE-SUPPRESSED`（INFO）/`INDEX-BASELINE-STALE`（WARNING）/`INDEX-BASELINE-HAND-EXPAND`（WARNING）/`INDEX-ROW-ADDED`（INFO）**不受 `checks.<name>.severity` 覆盖**。
+- **镜像派生真源 = frontmatter `derived-readonly: true`**（P2-6）——带该键的文档（`.render.md` / 手工镜像）**不入 IDX 分母、不报 `INDEX-MISSING`/`INDEX-COUNT-MISMATCH`**；判定不再看文件名。存量旧镜像（`.render.md` 但没有 `derived-readonly: true`）会按普通文档入账并报 ERROR——迁移姿势：按 `check-html-doc`（`engines/doc_gate/md_to_html.py`）重新导出镜像，或补 `derived-readonly: true`。
+- **`_user_disabled`（install 翻转豁免）** — `checks.<name>._user_disabled: true`（check 级 boolean）表示「用户显式关闭，`hooks/install.sh --apply` / `sync_project_hooks.py --apply` 不得再翻回 true」；删掉该键或显式改 false 才恢复自动翻转语义。形态唯一（boolean，不是 list），无独立 CLI 写入方——手工在配置里加该键即可锁定。
 - **doc_governance.py 配置发现** — 不带 `--config` 时自动查找 `<项目>/config/doc-governance.json` → `<项目>/doc-governance.json`（与 check-html-doc 钩子同构），找不到才回退内置默认，报告头标明实际配置路径
 - **health.stale_days** — stale 阈值天数
 - **health.stale_source** — `mtime`（默认）| `git`（取最后提交时间，clone/checkout 重写 mtime 后仍准确；失败回退 mtime）

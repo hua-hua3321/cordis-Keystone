@@ -191,6 +191,10 @@
       "enabled": false,
       "severity": "ERROR",
       "_comment": "TK-0072/TK-0073：收件箱完整性（重复 ID/归档复活/认领态回退）。缺省关（多数项目无 governance/inbox/ 面）；中央库经 verify 的 plan-structure 步 --check inbox_integrity 显式跑"
+    },
+    "doc_placement": {
+      "enabled": true,
+      "severity": "ERROR"
     }
   },
   "health": {
@@ -225,5 +229,25 @@
       "docs/30_产品定义"
     ],
     "ratchet_diff_lines": 10
+  },
+  "doc_placement": {
+    "archive_dirs": [
+      "90_归档",
+      "archive"
+    ],
+    "retired_banner_patterns": [
+      "不再作为当前产品方向入口",
+      "已废弃",
+      "不再维护"
+    ],
+    "domain_rules": {},
+    "file_uri_patterns": [
+      "file:///",
+      "file://[A-Za-z]:"
+    ],
+    "absolute_path_patterns": [
+      "/Users/[^/\\s]+/",
+      "/home/[^/\\s]+/"
+    ]
   }
 }

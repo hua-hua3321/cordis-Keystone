@@ -41,7 +41,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from engines.doc_gate.html_doc_lib import parse_structured  # noqa: E402
+from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    parse_structured,
+)
 
 
 def text_of(el) -> str:
@@ -105,7 +107,7 @@ def el_to_md(el) -> str:
         body = "\n\n".join(x for x in (el_to_md(c) for c in children)
                            if x.strip())
         if body:
-            lines.append("\n".join("> " + l for l in body.splitlines()))
+            lines.append("\n".join("> " + ln for ln in body.splitlines()))
         return "\n".join(lines)
     if tag == "summary":
         # 裸 summary（不在 details 语境）按普通文本行导出
@@ -140,7 +142,7 @@ def el_to_md(el) -> str:
                  if kids else (el.text or "").rstrip())
         if not inner.strip():
             return ""
-        return "\n".join("> " + l for l in inner.splitlines())
+        return "\n".join("> " + ln for ln in inner.splitlines())
     if tag == "block":
         # S5 审计修复：块内直接 text（如降级的代码块）+ 子元素 + tail 全保留
         parts = []

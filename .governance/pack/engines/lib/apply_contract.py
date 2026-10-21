@@ -1,3 +1,4 @@
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 """apply_contract — 跨仓写盘通道通用安全契约（TK-central-governance-0055，PIPE-4）。
 
 事故来源（TK-0049 实证）：新增写盘通道（pointerize_agents.py，post-merge 自动

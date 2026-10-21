@@ -9,7 +9,7 @@
 > **通用化注记（TK-central-governance-0060）**：本文件**项目无关**（纪律条文
 > 不含注册项目名/专有路径），随 bootstrap / review-gate-bootstrap 下发；
 > 项目差异走配置与族规格 JSON。五面收口总账见
-> `docs/plans/2026-10-10-G4-0060-通用化清单.md`。
+> `docs/archive/2026-10-10-G4-0060-通用化清单.md`。
 
 ## 五条修复纪律（每次修复 diff 强制自查，逐条留证）
 
@@ -67,6 +67,15 @@
     逐条转入项目问题台账（docs/ISSUES.md，带原编号回指），登记文件
     退役进归档——禁长期并存形成第二事实源（候选 R35）。
     （实证：某项目台账散在 audits/+meta 致 ISSUES.md 缺位）
+15. **覆盖面变更必 check-bump**（I-088，固化进修复轮自检）：凡 diff 触及
+    pack 覆盖面（`engines/`、`hooks/`、`scripts/shared/` 及 `PACK_FILES`
+    显式清单——含**纯 docstring/注释**改动），**每轮提交前**必须跑
+    `python3 scripts/governance_pack.py check-bump`；红则按提示
+    `bump --reason … --changed …` 后再提交。实现轮 bump **不豁免**后续
+    轮次（审核精化/收尾轮再改覆盖面仍须再 bump）。
+    （实证：`G8`/`G10` 与 `TK-sharpautocode-0019` 四次同型——pre-commit 不含
+    check-bump，漏 bump 逃到 verify 才红；「只改注释不算改覆盖面」误判
+    连续两批成立。提醒腿不可替代本条自检义务。）
 
 ## 首轮缺陷族注入（defect-families.md）
 

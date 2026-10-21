@@ -34,9 +34,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from lxml import etree, html as lxml_html  # noqa: E402
+import html as html_mod
 
-import html as html_mod  # noqa: E402
+from lxml import etree
+from lxml import html as lxml_html
 
 DOCTYPE = "<!DOCTYPE html>"
 COMMENT_DASH_RE = re.compile(r"--+")

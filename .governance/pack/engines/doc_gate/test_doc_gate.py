@@ -1,3 +1,4 @@
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 """test_doc_gate — 域④文档门验收测试（DOC-031 §7 第 4 步）。
 
 - 三机械闸语义不变（rev-gate/canonical/domain-check 对照旧 CLI 行为）；
@@ -27,7 +28,6 @@ try:  # 包模式
 except ImportError:  # discover 平铺模式
     from engines.doc_gate import engine
     from engines.lib import gate_contract as gc
-    from engines.lib import boundary as bd
 
 # 格式基准 + 测试夹具（DOC-025 示例，内含一个 open P1——rev-gate 必红）
 EXAMPLE = _ROOT + "/docs/plans/DOC-025-rev-history-example.html"
@@ -84,6 +84,7 @@ class TestRevGate(unittest.TestCase):
     def test_cli_parity(self):
         """装配层判定与支撑件 CLI 退出码对拍（语义不变的机械证据）。"""
         from engines.doc_gate import doc_verify_html as dvh
+
         # 装配层与支撑件 rev_gate 错误数逐条一致（语义不变的机械证据）
         from engines.doc_gate import html_doc_lib as hdl
         doc = hdl.parse_structured(Path(EXAMPLE))
@@ -185,7 +186,8 @@ class TestSingleHome(unittest.TestCase):
                          (Path(_ROOT) / "engines/doc_gate/default-config.json").resolve())
 
     def test_flat_name_not_importable(self):
-        import subprocess, tempfile
+        import subprocess
+        import tempfile
         with tempfile.TemporaryDirectory() as td:
             r = subprocess.run([sys.executable, "-c", "import doc_verify_html"],
                                cwd=td, capture_output=True, text=True)

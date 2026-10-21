@@ -67,9 +67,11 @@ MARKER_RE = re.compile(
 # sys.path 自举：本引擎可被 `<repo>/engines/` 外的调用方（pre-commit 钩子以
 # 文件路径直跑）加载，需保证 `engines` 包可导入。
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from engines.lib.agents_pointer import (  # noqa: E402
-    POINTER_REF, POINTER_SECTION_MAX_LINES,
+from engines.lib.agents_pointer import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    POINTER_REF,
+    POINTER_SECTION_MAX_LINES,
 )
+
 HEADING_RE = re.compile(r"^#{1,6}\s")
 # R4 P0-2：显式指针区收边标记（可选；无标记时区止于**下一个任意级标题**）。
 POINTER_END_RE = re.compile(r"^<!--\s*pointer:end\s*-->\s*$")

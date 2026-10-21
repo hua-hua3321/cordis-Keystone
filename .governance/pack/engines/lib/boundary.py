@@ -15,7 +15,6 @@ null byte、二进制 bytes、超长（>1MB）、绝对路径、符号链接、�
 """
 from __future__ import annotations
 
-import json
 import math
 import sys
 from pathlib import Path
@@ -139,7 +138,7 @@ def assert_rejects_all(check_fn, bad_inputs, exc=None) -> None:
             check_fn(value)
         except expected:
             continue
-        except Exception as e:  # noqa: BLE001 异型也记（断言面要求精确）
+        except Exception as e:
             wrong_type.append(f"{label}: {type(e).__name__}: {e}")
             continue
         leaked.append(f"{label}: {value!r}")
@@ -187,7 +186,7 @@ def assert_rejects_type_matrix(check_fn, field_injector, valid,
     # valid 必过
     try:
         field_injector(valid)()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         raise AssertionError(
             f"合法值 {valid!r} 被误拒：{type(e).__name__}: {e}") from e
     by_name = dict(_matrix_values(valid))

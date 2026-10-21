@@ -14,6 +14,9 @@ PYTHON=$(command -v python3 || command -v python)
 [ -z "$PYTHON" ] && _cg_fail_closed check-template-generality "未找到 python3/python 解释器"
 
 CG_ROOT="$(_cg_root "${BASH_SOURCE[0]}")" || _cg_fail_closed check-template-generality "中央治理库定位失败"
+source "$(dirname "${BASH_SOURCE[0]}")/_staged_paths_gate.sh"
+_cg_require_staged_paths check-template-generality \
+    '^templates/|^governance/active-projects\.json$'
 GATE="$CG_ROOT/engines/check_template_generality.py"
 [ -f "$GATE" ] || _cg_fail_closed check-template-generality "闸体 check_template_generality.py 未找到"
 

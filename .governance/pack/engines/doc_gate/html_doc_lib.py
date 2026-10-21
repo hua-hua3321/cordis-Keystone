@@ -291,14 +291,20 @@ def reconcile_entity_forms(old_text: str, new_text: str) -> str:
     未变更行（实体/引号/行尾归一化后相等）保留旧字节；新增与真实变更行
     取新文本。任何异常保守回退 new_text——协调是降噪优化，不得阻断写回、
     更不得吞掉真实编辑。
+
+    前提（I-114）：假定文本**不含** `splitlines` 扩展分行符
+    （\\v \\f \\x1c-\\x1e \\x85 \\u2028 \\u2029）。HTML 文本节点结构不按这些
+    字符分行；old/new 同函数同集对称切分下 equal 块 join 必还原原文本，
+    触发错位需「双条件巧合」——记录防患，不为此改切分集。
     """
     if not old_text or old_text == new_text:
         return old_text or new_text
     try:
+        # 对称切分（见 docstring 前提）
         old_lines = old_text.splitlines(keepends=True)
         new_lines = new_text.splitlines(keepends=True)
-        old_keys = [_norm_line_key(l.rstrip("\r\n")) for l in old_lines]
-        new_keys = [_norm_line_key(l.rstrip("\r\n")) for l in new_lines]
+        old_keys = [_norm_line_key(ln.rstrip("\r\n")) for ln in old_lines]
+        new_keys = [_norm_line_key(ln.rstrip("\r\n")) for ln in new_lines]
         sm = difflib.SequenceMatcher(None, old_keys, new_keys, autojunk=False)
         out: list[str] = []
         for tag, i1, i2, j1, j2 in sm.get_opcodes():

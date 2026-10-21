@@ -15,6 +15,9 @@ PYTHON=$(command -v python3 || command -v python)
 [ -z "$PYTHON" ] && _cg_fail_closed check-apply-contract "未找到 python3/python 解释器"
 
 CG_ROOT="$(_cg_root "${BASH_SOURCE[0]}")" || _cg_fail_closed check-apply-contract "中央治理库定位失败"
+source "$(dirname "${BASH_SOURCE[0]}")/_staged_paths_gate.sh"
+_cg_require_staged_paths check-apply-contract \
+    '^scripts/|^engines/|^hooks/|^deep-governance/'
 CHECK="$CG_ROOT/scripts/check-apply-contract.py"
 [ -f "$CHECK" ] || _cg_fail_closed check-apply-contract "闸体 check-apply-contract.py 未找到"
 

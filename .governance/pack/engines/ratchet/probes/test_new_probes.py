@@ -17,10 +17,16 @@ _ROOT = _REPO
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from engines.lib import boundary as bd  # noqa: E402
-from engines.lib import gate_contract as gc  # noqa: E402
-from engines.ratchet.probes import structural_set as ss  # noqa: E402
-from engines.ratchet.probes import failure_count as tfc  # noqa: E402
+from engines.lib import boundary as bd  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+from engines.lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    gate_contract as gc,
+)
+from engines.ratchet.probes import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    failure_count as tfc,
+)
+from engines.ratchet.probes import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    structural_set as ss,
+)
 
 
 def _mkrepo():
@@ -539,7 +545,6 @@ class TestRoundOneProbeGaps(unittest.TestCase):
         noread = d / "workflows" / "locked"
         noread.mkdir(parents=True)
         (noread / "a.json").write_text("{}")
-        import os as _os
         noread.chmod(0o000)
         try:
             with self.assertRaises(gc.ContractError):
@@ -559,7 +564,6 @@ class TestRoundOneProbeGaps(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         wf = d / "workflows"; wf.mkdir()
         (wf / "ok.json").write_text('{"templateId": "t1"}\n')
-        cfg = _cfg(d)
         # require_top_keys 非列表
         bad = _cfg(d)
         bad["sources"]["workflow_ids"]["require_top_keys"] = "templateId"
@@ -712,10 +716,8 @@ class TestWB19Hardening(unittest.TestCase):
         (d / "w.json").write_text(
             '{"templateId": "t"}' + " " * (ss.MAX_DIR_TEXT_BYTES + 1))
         from unittest import mock
-        real_stat = Path.stat
 
         def small_stat(self, *a, **k):
-            s = real_stat(self, *a, **k)
             fake = type("S", (), {"st_size": 10, "st_mode": 0o100644})()
             return fake
         with mock.patch.object(Path, "stat", small_stat):

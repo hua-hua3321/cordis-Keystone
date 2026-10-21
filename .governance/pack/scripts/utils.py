@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 """中央治理库共享工具库"""
 
+import errno as _errno
+import json
 import os
 import re
 import sys
-import errno as _errno
-import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
-from datetime import datetime, timedelta, timezone
 
 # ── 扫描面豁免（P0-2 / DOC-090 / TK-central-governance-0094）──────────
 # gitignored 运行时产物与「记录面」不得进入检查器扫描面：否则
@@ -548,8 +549,10 @@ LANGUAGE_ICONS: dict[str, str] = {
 # 五份并存实现（notice/submit_task/trigger_evidence/harvest-feedback/
 # card-sync+memory-sync）逐机制迁入；迁移后旧内联删除。
 
-import fcntl as _fcntl
-from contextlib import contextmanager as _contextmanager
+import fcntl as _fcntl  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+from contextlib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    contextmanager as _contextmanager,
+)
 
 
 @_contextmanager

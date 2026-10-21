@@ -167,6 +167,11 @@
       "enabled": false,
       "severity": "ERROR"
     },
+    "doc_placement": {
+      "enabled": false,
+      "severity": "ERROR",
+      "_comment": "DOC-102 批B：归类机检 PLC（C1/C2/C5/C6/C7；C3/C4 归 check-html-doc）"
+    },
     "issues_registry": {
       "enabled": false,
       "severity": "WARNING",
@@ -215,7 +220,16 @@
     },
     "id_cell_pattern": "^[A-Z][A-Z0-9]*-\\d+$",
     "collective_pattern": "^[A-Z][A-Z0-9]*-\\d+~\\d+$",
-    "exempt": []
+    "exempt": [],
+    "html_sources": ["docs/**/*.html"],
+    "baseline_path": ".governance/baselines/doc-index-sync.json"
+  },
+  "doc_placement": {
+    "archive_dirs": ["90_归档", "archive"],
+    "retired_banner_patterns": ["不再作为当前产品方向入口", "已废弃", "不再维护"],
+    "domain_rules": {},
+    "file_uri_patterns": ["file:///", "file://[A-Za-z]:"],
+    "absolute_path_patterns": ["/Users/[^/\\s]+/", "/home/[^/\\s]+/"]
   },
   "html_doc": {
     "enabled": true,

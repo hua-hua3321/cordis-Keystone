@@ -47,16 +47,16 @@ ln -s ../../../../central-governance/engines/dead_code_ratchet.py <项目>/skill
 ## 跨域通用件（G4 通用化，TASK-0060②）
 
 **去耦合**：引擎与项目零耦合——项目专名不得出现在引擎源码；配置进项目，引擎留中央。
-四域 + 写盘通道共同消费的通用件（项目侧经软链获得，禁止复制）：
+四域 + 写盘通道共同消费的通用件（项目侧经软链/分发获得，禁止复制；**件名为逻辑名，真源路径列为唯一落盘位置**——DOC-096 批A 补列，此前只有逻辑名、无路径，读者会去找 `name.py` 而落空）：
 
-| 件 | 管什么 |
-|---|---|
-| `apply_contract` | 跨仓写盘安全契约（缺省 dry-run/脏检查/原子写/执行账/auto-commit/主检出守卫） |
-| `evidence_bundle` | 证据包打包（声称-证据绑定的传输形态，供审核增量消费） |
-| `context_pack` | 上下文预消化包（任务书/增量包生成，控 token 成本） |
-| `family_fanout` | 缺陷族扇出（同族清零判定的机检面） |
-| `live_numbers` | 活数字对账（`<!--num:…-->` 标签与实值一致） |
-| `env_classify` | 环境固有分级（REAL / ENV-INHERENT，worktree 拓扑固有红不计入阻断） |
+| 件 | 真源 | 管什么 |
+|---|---|---|
+| `apply_contract` | `engines/lib/apply_contract.py` | 跨仓写盘安全契约（缺省 dry-run/脏检查/原子写/执行账/auto-commit/主检出守卫） |
+| `evidence_bundle` | `scripts/evidence_bundle.py` | 证据包打包（声称-证据绑定的传输形态，供审核增量消费） |
+| `context_pack` | `templates/task-dispatch/context-pack.md.tpl` | 上下文预消化包（任务书/增量包生成，控 token 成本；纯模板，项目填槽） |
+| `family_fanout` | `engines/verdict_verify/family_fanout.py` | 缺陷族扇出（同族清零判定的机检面） |
+| `live_numbers` | `scripts/check_report_numbers.py` | 活数字对账（`<!--num:…-->` 标签与实值一致） |
+| `env_classify` | `scripts/env_inherent.py` | 环境固有分级（REAL / ENV-INHERENT，worktree 拓扑固有红不计入阻断） |
 
 ## dead_code_ratchet 性能与测试（2026-09-18）
 

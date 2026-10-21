@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engines.ratchet.probes._common import build_report, gc, rc
 from engines.dead_code_ratchet import DeadCodeRatchet
+from engines.ratchet.probes._common import build_report, gc, rc
 
 SEMANTICS = ("set",)  # 人工 curated，无 --record
 

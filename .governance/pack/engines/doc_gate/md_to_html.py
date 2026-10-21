@@ -29,9 +29,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-import mistune
+import mistune  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
 
-from engines.doc_gate.html_doc_lib import FORMAT_ID, id_grammar_errors  # noqa: E402
+from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    FORMAT_ID,
+    id_grammar_errors,
+)
+
 
 # 配置链与钩子同语义（DOC-023 F7）：中央 default-config.json 基线 +
 # 项目 doc-governance.json 的 html_doc 节键级覆写；项目定位用 git toplevel

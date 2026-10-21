@@ -46,13 +46,13 @@ from pathlib import Path
 
 try:  # 包模式
     from engines.lib import gate_contract as gc
-    from engines.ratchet.probes._common import EXIT_CODE_FOR_VERDICT, now_ts
+    from engines.ratchet.probes._common import now_ts
 except ImportError:  # discover 平铺模式：bootstrap 仓根
     _ROOT = str(Path(__file__).resolve().parents[1])
     if _ROOT not in sys.path:
         sys.path.insert(0, _ROOT)
     from engines.lib import gate_contract as gc
-    from engines.ratchet.probes._common import EXIT_CODE_FOR_VERDICT, now_ts
+    from engines.ratchet.probes._common import now_ts
 
 _FENCED_RE = re.compile(r"```.*?```", re.S)
 

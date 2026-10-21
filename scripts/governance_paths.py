@@ -26,16 +26,16 @@ from pathlib import Path
 
 
 def _find_repo_root(start: Path) -> Path:
-    """仓根自判定（WB 勘误后 robust 版；TK-sharpautocode-0020 修正）：
-    从脚本所在位置向上收集全部含 .git 的候选仓根，分层择优——
-    ①首选：.git + .governance + AGENTS.md 三标记齐备的**最内层**
-      （TK-sharpautocode-0020：linked worktree 的 .git 为**文件**、
-      三标记齐备，旧口径取最外层会把 gates 引擎/基线指回主检出；
-      取最内层后 worktree 内调用正确返回 worktree 根本身。
-      嵌套 vendored 仓通常无三标记组合 ⇒ 取最内层同样免疫）；
-    ②兜底：最外层 .git 候选（无三标记场景，语义不变）；
-    ③保守回退：旧口径 parent.parent。
-    深度无关 + 嵌套仓免疫（vendored 内层仓无治理标记，不会伪装成仓根）。"""
+    """兼容包装：优先 engines/lib/repo_locate.py；项目侧无 engines 时回退旧逻辑。"""
+    try:
+        import sys as _sys
+        _root = str(Path(__file__).resolve().parent.parent)
+        if _root not in _sys.path:
+            _sys.path.insert(0, _root)
+        from engines.lib.repo_locate import find_repo_root as _f
+        return _f(start)
+    except ImportError:
+        pass
     cands = [c for c in [start] + list(start.parents) if (c / ".git").exists()]
     if not cands:
         return start.parents[1] if len(start.parents) > 1 else start

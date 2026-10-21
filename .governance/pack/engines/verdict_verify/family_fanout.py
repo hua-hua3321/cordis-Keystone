@@ -298,7 +298,7 @@ def record_family_hit(root: Path, spec: dict, project: str,
             f"family_fanout {res.get('family')}: unfixed={res['counts']['unfixed']} root={root}",
             root=root,
         )
-    except Exception as exc:  # noqa: BLE001 — 采集失败不得阻断清零判定
+    except Exception as exc:
         print(f"⚠️ record_family_hit 失败（不阻断）：{exc}", file=sys.stderr)
         return None
 

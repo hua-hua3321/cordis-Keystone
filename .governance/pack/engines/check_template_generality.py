@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 """check_template_generality — `templates/` 项目通用性不变量闸（TK-0059①，PIPE-8）。
 
 硬规则（owner 2026-10-08/09 明令）：**模板必须通用**——`templates/` 下不得

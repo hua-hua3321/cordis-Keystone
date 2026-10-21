@@ -26,8 +26,8 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass
@@ -66,7 +66,7 @@ class DocConsistencyChecker:
             for m in pattern.finditer(text):
                 ref = m.group(1)
                 found = any(
-                    other != doc and re.search(rf'^#+\s.*{ref}', other.read_text(encoding="utf-8"), re.MULTILINE)
+                    other != doc and re.search(rf'^#+\s.*{ref}', other.read_text(encoding="utf-8"), re.MULTILINE)  # noqa: E501 —— f-string 不可安全拆分
                     for other in self.all_docs
                 )
                 if not found:
@@ -162,7 +162,9 @@ def main():
     args = parser.parse_args()
 
     root = Path.cwd()
-    config = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else load_config(root)
+    config = json.loads(
+        Path(args.config).read_text(encoding="utf-8")
+    ) if args.config else load_config(root)
 
     checker = DocConsistencyChecker(root, config)
     issues = checker.run_all()

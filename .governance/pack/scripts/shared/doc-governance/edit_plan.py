@@ -63,8 +63,12 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from engines.doc_gate.html_doc_lib import (  # noqa: E402
-    check_id_grammar, check_meta, parse_structured, select_unique, write_doc,
+from engines.doc_gate.html_doc_lib import (
+    check_id_grammar,
+    check_meta,
+    parse_structured,
+    select_unique,
+    write_doc,
 )
 
 DELETE_OPS = ("delete",)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 # ============================================================
 # 来源：提取自 envoytask（2026-08-22）——归属：共享脚本（JS 生态通用）
 # 用途：lockfile → OSV API 依赖漏洞扫描（bun.lock / npm package-lock.json）
@@ -16,8 +17,8 @@
 
 输出：stderr 打印人类可读结果；stdout 打印 JSON（total_packages / vulnerabilities）。
 """
-import re
 import json
+import re
 import sys
 import urllib.request
 
@@ -67,7 +68,7 @@ results = []
 for i in range(0, len(queries), BATCH):
     try:
         results.extend(query_osv(queries[i:i + BATCH]))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"OSV 查询失败（批次 {i // BATCH + 1}）:", e, file=sys.stderr)
         sys.exit(2)
 findings = []

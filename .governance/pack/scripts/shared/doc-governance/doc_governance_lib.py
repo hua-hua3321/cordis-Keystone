@@ -21,16 +21,13 @@ doc_governance_lib.py — 文档治理共享库。
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import unquote
-
 
 # ═══════════════════════════════════════════════════════════
 # 核心类型
@@ -71,6 +68,7 @@ class Document:
     status: str = "unknown"   # 分类状态
     fm_start: int = 0         # frontmatter 起始行（0=无）
     fm_end: int = 0           # frontmatter 结束行（0=无）
+    body_line_offset: int = 0  # 正文行号基准：最后一行「正文之前」物理行（I-110）
     id_field: str = "id"      # doc_id 取自哪个 frontmatter 字段（config frontmatter.id_field 覆盖）
 
     @property
@@ -158,7 +156,7 @@ def load_config(path: Optional[Path] = None) -> dict:
             overrides = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             raise SystemExit(f"❌ 配置文件解析失败：{path}（{e}）——请修复该 JSON 或显式传"
-                             " --config 指向其他配置；拒绝静默回退默认配置（会掩盖项目差异）") from e
+                             " --config 指向其他配置；拒绝静默回退默认配置（会掩盖项目差异）") from e  # noqa: E501 —— 长表达式/字符串不可安全折行
         if not isinstance(overrides, dict):
             raise SystemExit(f"❌ 配置文件顶层必须是 JSON 对象：{path}")
         _deep_merge(config, overrides)
@@ -273,22 +271,30 @@ def parse_document(filepath: Path, project_dir: Path) -> Document:
     fm = parse_frontmatter(text)
     body = ""
     fm_start = fm_end = 0
+    body_line_offset = 0
     if fm:
         m = FRONT_MATTER_RE.match(text)
         if m:
-            body = m.group(2).lstrip("\n")
-            # 计算 fm 行号
+            body_raw = m.group(2)
+            # lstrip 吃掉的前导空行须计入行号基准（I-110：此前 start=fm_end+1
+            # 把正文首行恒标成物理行-1）
+            stripped_nl = len(body_raw) - len(body_raw.lstrip("\n"))
+            body = body_raw.lstrip("\n")
             raw_lines = text.split("\n")
             for i, ln in enumerate(raw_lines[1:], start=2):
                 if ln.strip() == "---":
                     fm_end = i
                     break
             fm_start = 1
+            # 正文首行（lstrip 后）物理行 = fm_end + 1 + stripped_nl
+            # ⇒ 基准取「正文前最后一行」= fm_end + stripped_nl，enumerate start=+1
+            body_line_offset = fm_end + stripped_nl
     rel = str(filepath.relative_to(project_dir)).replace("\\", "/")
     return Document(
         path=filepath, rel_path=rel,
         frontmatter=fm, body=body, raw=text,
         fm_start=fm_start, fm_end=fm_end,
+        body_line_offset=body_line_offset,
     )
 
 
@@ -340,7 +346,7 @@ def extract_anchors(doc: Document) -> list[tuple[str, int]]:
     """提取文档中的显式锚点 <a id=\"...\">。"""
     anchors = []
     lines = extract_body_lines(doc) if doc.fm_end else doc.raw.split("\n")
-    offset = doc.fm_end if doc.fm_end else 0
+    offset = doc.body_line_offset
     for i, line in enumerate(lines, start=offset + 1):
         for m in re.finditer(r'<a\s+id=["\']([^"\']+)["\']', line):
             anchors.append((m.group(1), i))
@@ -372,7 +378,7 @@ def extract_heading_anchors(doc: Document) -> list[tuple[str, int]]:
     """
     anchors: list[tuple[str, int]] = []
     lines = extract_body_lines(doc) if doc.fm_end else doc.raw.split("\n")
-    offset = doc.fm_end if doc.fm_end else 0
+    offset = doc.body_line_offset
     in_fence = False
     seen: dict[str, int] = {}
     for i, line in enumerate(lines, start=offset + 1):
@@ -429,7 +435,7 @@ def extract_links(doc: Document) -> list[tuple[str, str, int]]:
     """提取文档中的 markdown 链接，跳过代码块和 inline code。"""
     results = []
     lines = extract_body_lines(doc) if doc.fm_end else doc.raw.split("\n")
-    offset = doc.fm_end if doc.fm_end else 0
+    offset = doc.body_line_offset
     in_fence = False
     for i, line in enumerate(lines, start=offset + 1):
         if FENCE_RE.match(line):
@@ -458,7 +464,7 @@ def extract_tbds(doc: Document) -> list[tuple[str, int]]:
     """提取文档中的 TBD/TODO/FIXME 标记（跳过代码块）。"""
     tbds = []
     lines = extract_body_lines(doc) if doc.fm_end else doc.raw.split("\n")
-    offset = doc.fm_end if doc.fm_end else 0
+    offset = doc.body_line_offset
     in_fence = False
     for i, line in enumerate(lines, start=offset + 1):
         if FENCE_RE.match(line):

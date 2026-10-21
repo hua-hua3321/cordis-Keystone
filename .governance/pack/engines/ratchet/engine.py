@@ -31,10 +31,16 @@ from pathlib import Path
 try:  # 包模式
     from engines.lib import gate_contract as gc
     from engines.lib import ratchet_core as rc
-    from engines.ratchet.probes import (dead_code, dep_exports,  # noqa: F401
-                                        failure_count, golden_file,
-                                        line_count, pattern_count,
-                                        structural_set, vocab_count)
+    from engines.ratchet.probes import (
+        dead_code,
+        dep_exports,
+        failure_count,
+        golden_file,
+        line_count,
+        pattern_count,
+        structural_set,
+        vocab_count,
+    )
     from engines.ratchet.probes._common import EXIT_CODE_FOR_VERDICT
 except ImportError:  # discover 平铺模式
     _ROOT = str(Path(__file__).resolve().parents[2])
@@ -42,10 +48,16 @@ except ImportError:  # discover 平铺模式
         sys.path.insert(0, _ROOT)
     from engines.lib import gate_contract as gc
     from engines.lib import ratchet_core as rc
-    from engines.ratchet.probes import (dead_code, dep_exports,  # noqa: F401
-                                        failure_count, golden_file,
-                                        line_count, pattern_count,
-                                        structural_set, vocab_count)
+    from engines.ratchet.probes import (
+        dead_code,
+        dep_exports,
+        failure_count,
+        golden_file,
+        line_count,
+        pattern_count,
+        structural_set,
+        vocab_count,
+    )
     from engines.ratchet.probes._common import EXIT_CODE_FOR_VERDICT
 
 PROBE_REGISTRY = {

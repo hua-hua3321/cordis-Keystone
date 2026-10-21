@@ -111,8 +111,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from engines.doc_gate.html_doc_lib import (  # noqa: E402
-    check_id_grammar, check_meta, parse_structured, select_unique, write_doc,
+from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    check_id_grammar,
+    check_meta,
+    parse_structured,
+    select_unique,
+    write_doc,
 )
 
 OPS = ("replace-text", "replace-substr", "set-attr", "set-meta", "set-inner",
@@ -372,7 +376,7 @@ def main() -> int:
         if not args.value:
             print("❌ set-meta 需要 KEY VALUE（或仅 KEY 表示删除）")
             return 2
-        from engines.doc_gate.html_doc_lib import REQUIRED_HEAD_META, REQUIRED_DOC_META_ATTRS
+        from engines.doc_gate.html_doc_lib import REQUIRED_HEAD_META
         key = args.value[0]
         val = args.value[1] if len(args.value) > 1 else ""
         if not val and key in REQUIRED_HEAD_META:

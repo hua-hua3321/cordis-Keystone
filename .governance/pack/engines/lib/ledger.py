@@ -1,3 +1,4 @@
+# ruff: noqa: E501 —— 文档/docstring 内长行（不可行内 noqa）
 """ledger — 三节台账读写（DOC-031 §2.1 lib/ledger.py，E5/E11/E15/E6）。
 
 三节（JSONL append-only，按文件分节；schema 唯一定义在本模块 +
@@ -25,12 +26,20 @@ import os
 from pathlib import Path
 
 try:  # 包模式（engines.lib.ledger）
-    from .gate_contract import (ContractError, SKIPLOG_FIELDS,  # noqa: F401
-                                make_skiplog_entry, to_jsonable)
+    from .gate_contract import (
+        SKIPLOG_FIELDS,
+        ContractError,
+        make_skiplog_entry,
+        to_jsonable,
+    )
     from .worktree import is_linked_worktree, main_worktree_root
 except ImportError:  # discover 平铺模式
-    from gate_contract import (ContractError, SKIPLOG_FIELDS,  # noqa: F401
-                               make_skiplog_entry, to_jsonable)
+    from gate_contract import (
+        SKIPLOG_FIELDS,
+        ContractError,
+        make_skiplog_entry,
+        to_jsonable,
+    )
     from worktree import is_linked_worktree, main_worktree_root
 
 # ── 节常量 ───────────────────────────────────────────────────────
@@ -131,7 +140,11 @@ def append_entry(governance_dir: Path, section: str, entry: dict,
     except OSError as exc:  # I-105：write/fsync 失败同归台账错误
         raise LedgerError(f"台账不可写（{path}）：{exc}") from exc
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            # I-109③：close 失败不得裸逃逸（主错误优先；close 双关极罕见）
+            pass
     if not existed:
         # WB4-09：O_CREAT 新建分支补目录 fsync（对齐 gate_contract 口径
         # ——落盘"台账文件已创建"这一事实）
@@ -185,7 +198,11 @@ def read_section(governance_dir: Path, section: str,
     except OSError as exc:  # I-105：fstat/read 的 I/O 失败同归台账错误
         raise LedgerError(f"台账不可读（{path}）：{exc}") from exc
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            # I-109③：close 失败不得裸逃逸
+            pass
     out = []
     for i, line in enumerate(text.splitlines(), 1):
         if not line.strip():

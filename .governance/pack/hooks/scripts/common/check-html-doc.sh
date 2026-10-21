@@ -509,4 +509,48 @@ for i in "${!STAGED_MD[@]}"; do
   fi
 done
 
+# ── DOC-102 批C-2：热目录新建须 html（C4 新建腿；缺口-3）──
+# 仅拦「带 id/doc_id frontmatter 的新建文档」——无 id 的临时/说明 md 不入账
+# （对齐「新建文档」票面语义；防误伤反双源夹具类无 id 短文）。
+for i in "${!STAGED_MD[@]}"; do
+  md="${STAGED_MD[$i]}"
+  status="${MD_STATUS[$i]}"
+  [ "$status" = "A" ] || continue
+  case "$md" in docs/90_归档/*|90_归档/*|docs/archive/*|archive/*) continue ;; esac
+  case "$md" in */STATUS.md|*/INDEX.md|*/README.md) continue ;; esac
+  hit=0
+  for hot in "${HOT_DIRS[@]}"; do
+    case "$md" in "$hot"/*|"$hot") hit=1; break ;; esac
+  done
+  [ "$hit" = "1" ] || continue
+  MD_ABS="$REPO_ROOT/$md"
+  if [ -f "$MD_ABS" ] && awk '
+    NR==1 && !/^---[[:space:]]*$/ { exit 1 }
+    /^---[[:space:]]*$/ { c++; next }
+    c==1 && /^(id|doc_id):[[:space:]]*[^[:space:]]/ { found=1 }
+    END { exit !found }' "$MD_ABS"; then
+    echo "  ❌ 热目录新建须 structured-html: $md 是新建带 id 的 md 文档。"
+    echo "     请改用 structured-html-v1（python3 $LIB_DIR/md_to_html.py 或直接写 .html）："
+    echo "     python3 $LIB_DIR/md_to_html.py --file $REPO_ROOT/$md"
+    FAIL=1
+  fi
+done
+
+# ── DOC-102 批C-2：镜像 derived-readonly 断言（补强反手改）──
+for mirror in "${STAGED_MIRRORS[@]}"; do
+  case "$mirror" in *.render.md) ;; *) continue ;; esac
+  if git -c core.quotepath=false show ":$mirror" 2>/dev/null \
+      | awk 'NR==1 && !/^---[[:space:]]*$/ { exit 1 }
+             /^---[[:space:]]*$/ { c++; next }
+             c==1 && /^derived-readonly:[[:space:]]*true([[:space:]]|$)/ { found=1 }
+             END { exit !found }'; then
+    :
+  else
+    echo "  ❌ 镜像缺 derived-readonly: $mirror frontmatter 无 derived-readonly: true。"
+    echo "     镜像是只读派生物——请用 doc_render.py 重导，禁止手工编辑镜像。"
+    echo "     python3 $LIB_DIR/doc_render.py --file $REPO_ROOT/${mirror%.render.md}.html"
+    FAIL=1
+  fi
+done
+
 exit $FAIL
