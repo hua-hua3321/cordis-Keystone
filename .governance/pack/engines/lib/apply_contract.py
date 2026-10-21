@@ -54,6 +54,12 @@ CONTRACT_VERSION = 1
 
 # 执行账目录（相对仓根；logs/ 为不入库运行时产物）。
 LEDGER_DIR = "logs"
+# 运行期互斥锁目录（相对仓根）。I-155：锁曾落 `<仓>/logs/<name>.lock`——
+# pack 模板未 ignore `logs/`，doc_governance 一跑就在项目树留未跟踪产物。
+# 改落 `.governance/.cache/locks/`：项目侧 5 个语言模板均已 ignore
+# `.governance/.cache/`（templates/gitignore/*.tpl），中央 .gitignore 同款；
+# 锁是运行期状态，不该出现在工作区 diff 里。
+LOCK_DIR = ".governance/.cache/locks"
 
 
 class ApplyContractError(ContractError):
@@ -550,13 +556,14 @@ def append_observability(repo_root: Path, name: str,
 def acquire_lock(repo_root: Path, name: str):
     """非阻塞独占文件锁（发布/长任务串行）；返回持有句柄（close 释放），被占则 None。
 
-    路径固定 `<repo_root>/logs/<name>.lock`；仅用于运行期互斥，若文件已存在
-    直接复用（锁内容不承载状态）。
+    路径固定 `<repo_root>/.governance/.cache/locks/<name>.lock`（I-155：原
+    `logs/<name>.lock` 会在项目树留未跟踪产物）；仅用于运行期互斥，若文件
+    已存在直接复用（锁内容不承载状态）。
     """
     import fcntl
     if not name or any(c in str(name) for c in ("/", "\\")) or ".." in str(name):
         raise ApplyContractError(f"锁名非法：{name!r}")
-    path = Path(repo_root) / LEDGER_DIR / f"{name}.lock"
+    path = Path(repo_root) / LOCK_DIR / f"{name}.lock"
     ensure_dir(path.parent)
     fh = open(path, "a", encoding="utf-8")
     try:

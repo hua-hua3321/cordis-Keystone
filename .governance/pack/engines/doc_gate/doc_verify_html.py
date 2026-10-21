@@ -119,6 +119,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from engines.doc_gate.config_resolve import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    resolve_project_config,
+)
 from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
     check_fragments,
     check_id_grammar,
@@ -298,6 +301,9 @@ def _canon_scan_units(root, ex_prefixes=(), ex_ids=()):
 # 且 --domain-check 的值域校验不依赖任何 terms 注册表即可成立。
 # 路径解析与 canonical-terms 同构：--domain-registry >
 # doc-governance.json html_doc.domain_registry > 默认路径。
+# 项目配置本体由 engines/doc_gate/config_resolve.py 统一解析（I-147：
+# `<项目>/config/doc-governance.json` 优先 → 根 `doc-governance.json`；
+# 双份并存发明确警告）。
 DOMAIN_DEFAULT_REGISTRY = ".governance/domain-registry.json"
 DOMAIN_MAX_DEPTH = 2
 
@@ -312,17 +318,16 @@ def load_domain_registry(project_dir: Path, cli_path: str | None = None):
     if cli_path:
         cfg_path = Path(cli_path)
     else:
-        for cand in (project_dir / "doc-governance.json",
-                     project_dir / "config" / "doc-governance.json"):
-            if cand.is_file():
-                try:
-                    cfg = json.loads(cand.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as e:
-                    return None, f"domain: doc-governance.json 解析失败（{cand}）: {e}"
-                configured = (cfg.get("html_doc") or {}).get("domain_registry")
-                if configured:
-                    cfg_path = project_dir / configured
-                break
+        # I-147：统一解析入口（config/ 优先；双份并存 → 明确警告）
+        cand = resolve_project_config(project_dir, consumer="doc_verify_html:domain")
+        if cand is not None:
+            try:
+                cfg = json.loads(cand.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                return None, f"domain: doc-governance.json 解析失败（{cand}）: {e}"
+            configured = (cfg.get("html_doc") or {}).get("domain_registry")
+            if configured:
+                cfg_path = project_dir / configured
     if cfg_path is None:
         cfg_path = project_dir / DOMAIN_DEFAULT_REGISTRY
     if not cfg_path.is_file():
@@ -430,6 +435,8 @@ def load_canonical_registry(project_dir: Path, cli_path: str | None = None,
 
     优先级：--canonical-registry > doc-governance.json html_doc.canonical_terms
     > 默认 `.governance/canonical-terms.json`（均相对 project_dir）。
+    项目配置本体经 config_resolve 统一解析（I-147：config/ 优先 → 根；
+    双份并存发明确警告）。
     返回 (registry_dict | None, 错误 | None, 提示 | None)：
       - 错误（exit 1）：strict 下注册表缺失；任何形态下 pattern 缺失
         （空串匹配一切文本，注册表校验报错）；
@@ -448,18 +455,17 @@ def load_canonical_registry(project_dir: Path, cli_path: str | None = None,
     if cli_path:
         cfg_path = Path(cli_path)
     else:
-        for cand in (project_dir / "doc-governance.json",
-                     project_dir / "config" / "doc-governance.json"):
-            if cand.is_file():
-                try:
-                    cfg = json.loads(cand.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as e:
-                    msg = f"doc-governance.json 解析失败（{cand}）: {e}"
-                    return (None, None, msg) if not strict else (None, msg, None)
-                configured = (cfg.get("html_doc") or {}).get("canonical_terms")
-                if configured:
-                    cfg_path = project_dir / configured
-                break
+        # I-147：统一解析入口（config/ 优先；双份并存 → 明确警告）
+        cand = resolve_project_config(project_dir, consumer="doc_verify_html:canonical")
+        if cand is not None:
+            try:
+                cfg = json.loads(cand.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                msg = f"doc-governance.json 解析失败（{cand}）: {e}"
+                return (None, None, msg) if not strict else (None, msg, None)
+            configured = (cfg.get("html_doc") or {}).get("canonical_terms")
+            if configured:
+                cfg_path = project_dir / configured
     if cfg_path is None:
         cfg_path = project_dir / CANON_DEFAULT_REGISTRY
     if not cfg_path.is_file():

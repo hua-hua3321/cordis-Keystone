@@ -75,6 +75,60 @@ from doc_governance_lib import (
 )
 
 # ═══════════════════════════════════════════════════════════
+# I-147：项目配置解析统一入口（engines/doc_gate/config_resolve.py）
+# ═══════════════════════════════════════════════════════════
+# 本脚本可能被单文件拷贝进项目（hooks 回退形态），不能在模块级硬依赖
+# engines 包；按路径向上找真源文件独立载入。找不到时用下方等价降级实现
+# （同优先级 config/ → 根），并由 tests/test_i147_config_resolve.py 锁两实现一致。
+_CONFIG_RESOLVER = None
+_CONFIG_RESOLVER_TRIED = False
+
+
+def _config_resolver():
+    global _CONFIG_RESOLVER, _CONFIG_RESOLVER_TRIED
+    if _CONFIG_RESOLVER_TRIED:
+        return _CONFIG_RESOLVER
+    _CONFIG_RESOLVER_TRIED = True
+    import importlib.util
+    here = Path(__file__).resolve()
+    for base in [here.parent, *here.parents]:
+        cand = base / "engines" / "doc_gate" / "config_resolve.py"
+        if not cand.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "_dsh_config_resolve", cand)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except (OSError, ImportError, AttributeError):
+            continue
+        _CONFIG_RESOLVER = mod
+        return mod
+    return None
+
+
+def resolve_project_config(project_dir: Path, *,
+                           consumer: str = "") -> Optional[Path]:
+    """读侧配置单点解析：config/doc-governance.json → doc-governance.json。
+
+    I-147：真源 = engines/doc_gate/config_resolve.py（与 hooks / engines
+    共用同一优先级；双份并存向 stderr 发明确警告）。engines 不可用（脚本被
+    单文件拷贝到未部署 engines 的项目）时退回同序本地实现，行为不变。
+    """
+    resolver = _config_resolver()
+    if resolver is not None:
+        return resolver.resolve_project_config(project_dir, consumer=consumer)
+    existing = [c for c in (project_dir / "config" / "doc-governance.json",
+                            project_dir / "doc-governance.json") if c.is_file()]
+    if not existing:
+        return None
+    if len(existing) > 1:
+        print(f"⚠️ [config] 双份 doc-governance.json 并存：生效 {existing[0]}；"
+              f"被忽略 {existing[1]}（消费者：{consumer}）——I-147 统一优先级 "
+              f"config/ 优先，请删除其中一份", file=sys.stderr)
+    return existing[0]
+
+# ═══════════════════════════════════════════════════════════
 # 审计日志
 # ═══════════════════════════════════════════════════════════
 
@@ -799,7 +853,12 @@ def _load_index_baseline(config: dict, project_dir: Path) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
         raise SystemExit(f"❌ baseline schema 非法：{path}")
     # 非法 checks 扩宽 fail-loud（R1 P2-5：防手工塞未知检查名稀释过滤）
-    checks_raw = data.get("checks") or ["index_sync"]
+    # I-149⑤：写侧会写出 `checks: []`（record 后无条目），读侧必须**原样**
+    # 认空集——旧 `or ["index_sync"]` 把空列表回落成 index_sync，形成
+    # 「写 []、读 [index_sync]」的读写语义分叉。仅**缺键**（旧 schema）回落默认。
+    checks_raw = data.get("checks")
+    if checks_raw is None:
+        checks_raw = ["index_sync"]
     if not isinstance(checks_raw, list):
         raise SystemExit(f"❌ baseline checks 须为 list：{path}")
     unknown = set(map(str, checks_raw)) - _BASELINE_KNOWN_CHECKS
@@ -822,7 +881,9 @@ def _baseline_eligible_entries(baseline: dict, check_name: str) -> list[dict]:
     前缀归本 check。`check_placement` 不得把 INDEX 条目算成「未命中」，
     反之亦然。
     """
-    checks = set(map(str, baseline.get("checks") or ["index_sync"]))
+    # I-149⑤：空列表 = 无任何 check 登记（写侧真实形态），不得回落 index_sync
+    checks_raw = baseline.get("checks")
+    checks = set(map(str, ["index_sync"] if checks_raw is None else checks_raw))
     if check_name not in checks:
         return []
     prefix = _baseline_check_prefix(check_name)
@@ -1117,11 +1178,23 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
     DOC-102 P1-2：先剥离 fenced code block（含 info string），围栏内的示例表
     不参与解析；列序**逐表**重算（同文件多表各用自己表头，图例表不再污染
     文档表解析）。
-    D-1（BL017）：**空行打断索引表**——表被空行切成两张后，空行之后的单行
-    pipe 行原被当新表「表头」静默吞掉（video 40_08 由已识别变 INDEX-MISSING）。
-    现若该行首格匹配 id 词法且有上一张表的列序，按**上一表数据行**兼容解析
-    （多行续行同样适用）；无法兼容但含本地文档链接时发 ID-SUSPECT WARNING，
-    绝不静默吞行（TK-0005 原则）。
+    D-1（BL017）：**空行打断索引表**——表被空行切成两张后，空行之后的 pipe
+    行原被当新表「表头」静默吞掉（video 40_08 由已识别变 INDEX-MISSING）。
+    **显式裁定（I-149③）**：空行后、无分隔行、首格匹配 id 词法且长度满足
+    上一表列序的 pipe 行组，一律按**上一表数据行（按列序兼容）**解析——
+    包括单行与多行续行；不再尝试「把它当新表表头」。理由：无分隔行的 pipe
+    表在 Markdown 里本就不是合法表（GFM 要求分隔行），把它猜成新表会在
+    真实索引里制造「表头行被当文档行/文档行被当表头」的双向误判；兼容
+    解析 + 不静默（下方短行/无法兼容发 ID-SUSPECT）是唯一可判定且可回归的
+    口径。夹具：tests.test_doc102_index_batch_a::TestD1BlankLineSplitTable
+    与 tests.test_i149_acceptance_residuals::TestD1NoSeparatorNewTable——
+    「`| R-01 | … |` 形态的无分隔行组」按列序**逐行**并入上一表（首格是
+    合法 id → 作为数据行发出），行为已锁定；若它本意是新表表头，用户会
+    在索引一致性检查里看到对应 INDEX-* 信号，而非静默吞掉。
+    无法兼容但含本地文档链接时发 ID-SUSPECT WARNING，绝不静默吞行
+    （TK-0005 原则）。短行（列数不足）与首格非 id 行同规则：**含本地文档
+    链接**才发 suspect；不含链接的短行按纯文本行处理（不参与索引）。
+    残余（P3-2）：无链接短行仍不进 rows——它们不构成文档条目，故不报。
     """
     id_re = re.compile(cfg.get("id_cell_pattern", r"^[A-Z][A-Z0-9]*-\d+$"))
     collective_re = re.compile(cfg.get("collective_pattern", r"^[A-Z][A-Z0-9]*-\d+~\d+$"))
@@ -1151,6 +1224,12 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
 
     def _emit(line_no: int, cells: list[str], cols: dict) -> None:
         if len(cells) <= max(cols.values()):
+            # I-149③：列数不足的「像文档行」不得静默丢弃（含本地链接 → 报可疑）
+            if _local_links(cells):
+                suspects.append({
+                    "readme": readme, "line_no": line_no,
+                    "id_cell": cells[0] if cells else "", "cells": cells,
+                })
             return
         id_cell = cells[cols["doc_id"]]
         if not _is_id_cell(id_cell):
@@ -2188,16 +2267,379 @@ _ACCEPT_DEFAULT_TYPES = ("proposal", "plan", "spec")
 _ACCEPT_DEFAULT_DIRS = ("docs/plans",)
 _ACCEPT_DEFAULT_SECTIONS = ("验收标准", "DoD")
 _ACCEPT_DEFAULT_MARKER = "R39 豁免"
+# I-149①：ACCEPT 作用域硬排除——归档区（存量规划文档已退役）与 .render 镜像
+# （由 .md 派生，缺节不代表真源缺节）。默认覆盖中央库 docs/archive 与项目侧
+# 90_归档 两种约定；项目可经 acceptance.exclude_dirs / exclude_suffixes 扩。
+_ACCEPT_DEFAULT_EXCLUDE_DIRS = ("docs/archive", "docs/90_归档", "90_归档")
+_ACCEPT_DEFAULT_EXCLUDE_SUFFIXES = (".render.md", ".render.html")
+# I-149②：DoD 引用的测试存在判据（R39 落地纪律「引用的测试不存在 = 挂账」）
+# P1-1（2026-10-22 二轮）：引用提取改为三级——文件路径（可嵌套/包内/跨仓）
+#   → `文件::函数` → 裸函数/模块；旧正则的 lookbehind `(?<![\w/.-])` 把
+#   `tests/unit/test_a.py` 的**路径**形态整体挡掉，该 token 随后被函数正则当成
+#   函数名（`test_a`）→ 合规引用误报「测试函数不存在」。根因三处：文件正则挡
+#   嵌套路径、把 stem 当函数名、围栏行被并入引用扫描。
+_ACCEPT_DEFAULT_TEST_ROOT = "tests"
+_ACCEPT_DEFAULT_TEST_GLOB = "test_*.py"
+_PATH_SEG = r"[A-Za-z0-9_.@+-]+"
+_TEST_PATH_PREFIX = r"((?:/)?" + r"(?:" + _PATH_SEG + r"/)*)"
+# 文件引用：绝对/`../`/多级相对/裸文件名一律成 token（存在性由解析器判）
+_TEST_FILE_REF_RE = re.compile(
+    r"(?<![\w/.-])" + _TEST_PATH_PREFIX + r"(test_[A-Za-z0-9_]+\.py)")
+_TEST_PAIR_REF_RE = re.compile(
+    r"(?<![\w/.-])" + _TEST_PATH_PREFIX + r"(test_[A-Za-z0-9_]+\.py)"
+    r"::(test_[A-Za-z0-9_]+)")
+_TEST_MODULE_REF_RE = re.compile(r"\btests\.(test_[A-Za-z0-9_]+)\b")
+_TEST_FUNC_REF_RE = re.compile(r"\b(test_[A-Za-z0-9_]{2,})\b")
+_TEST_DEF_RE = re.compile(r"^\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\(",
+                          re.MULTILINE)
+# 占位示例（围栏内整段已剔除；行内 code / 正文里的占位 token 另行剔除）：
+# `test_x.py`、`test_your_test.py`、`path/to/test_foo.py` 之类不得当真实引用。
+_PLACEHOLDER_TEST_STEMS = frozenset({
+    "test_x", "test_xx", "test_xxx", "test_xxxx",
+    "test_your_test", "test_your_test_file", "test_your_file", "test_your_name",
+    "test_example", "test_sample", "test_placeholder", "test_tbd", "test_todo",
+    "test_dummy", "test_foo", "test_bar", "test_baz", "test_abc",
+    "test_file", "test_module", "test_dir", "test_name",
+})
+_PLACEHOLDER_PATH_SEGS = frozenset({
+    "path/to", "your_project", "your-project", "your/repo", "some/repo",
+    "myproject", "my-project", "your_repo", "...",
+})
+_ABS_TEST_PATH_RE = re.compile(r"^(?:/|~[/\\]|[A-Za-z]:[/\\])")
+# rglob 兜底时跳过的重目录（避免大仓全树扫描）
+_TEST_SCAN_PRUNE_DIRS = frozenset({
+    ".git", ".governance", ".venv", "venv", "node_modules", "__pycache__",
+    ".tox", ".mypy_cache", ".pytest_cache", ".cache", "dist", "build",
+})
+_DEBUG_ENV = "DOC_GOVERNANCE_DEBUG"
+# 每 (项目根, 测试根) 一次：已定义测试函数名集合（扫描多个 DoD 节不重复 IO）
+_TEST_NAME_CACHE: dict[tuple[str, str], set[str]] = {}
+# 每 (项目根, glob) 一次：basename → 相对路径列表（嵌套/包内/裸名兜底解析）
+_TEST_FILE_INDEX_CACHE: dict[tuple[str, str], dict[str, list[str]]] = {}
+# 每个测试文件一次：文件内 def 的 test_* 名集合（`文件::函数` 精确绑定）
+_TEST_FILE_DEFS_CACHE: dict[str, set[str]] = {}
 
 
-def check_acceptance(index: DocIndex, config: dict) -> list[Finding]:
+def _accept_section_slice(lines: list[str], fenced: set[int],
+                          sections: list[str]) -> tuple[int, list[str], int]:
+    """定位第一个验收节：返回 (0-based 标题行, 节内行文本, 标题层级)。
+
+    节范围 = 标题行之后直到下一个**同级或更高级**标题（子标题留在节内）。
+    围栏行以空串占位保留（P1-1：围栏内容不参与引用扫描，但**行号不得位移**）。
+    未找到 → (-1, [], 0)。
+    """
+    heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+    for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        hm = heading_re.match(line.strip())
+        if not hm:
+            continue
+        if not any(hm.group(2).strip().startswith(s) for s in sections):
+            continue
+        level = len(hm.group(1))
+        body: list[str] = []
+        for j in range(i + 1, len(lines)):
+            if j in fenced:
+                body.append("")  # P1-1：围栏内示例不是引用（占位保行号）
+                continue
+            nx = heading_re.match(lines[j].strip())
+            if nx and len(nx.group(1)) <= level:
+                break
+            body.append(lines[j])
+        return i, body, level
+    return -1, [], 0
+
+
+def _accept_test_debug(msg: str) -> None:
+    """引用解析的 debug 记录（`DOC_GOVERNANCE_DEBUG=1` 时写 stderr）。"""
+    if os.environ.get(_DEBUG_ENV):
+        print(f"[doc_governance][accept-test-ref] {msg}", file=sys.stderr)
+
+
+def _defined_test_names(project_root: Path, test_root: str,
+                        test_glob: str) -> Optional[set[str]]:
+    """`<project>/<test_root>/**/<test_glob>` 内 def 的 test_* 函数名集合。
+
+    测试根不存在 → None（判据不适用，不误报）。
+    """
+    key = (str(project_root), test_root)
+    cached = _TEST_NAME_CACHE.get(key)
+    if cached is not None:
+        return cached
+    base = Path(project_root) / test_root
+    if not base.is_dir():
+        return None
+    names: set[str] = set()
+    for f in base.rglob(test_glob):
+        names.update(_test_file_defs(f))
+    _TEST_NAME_CACHE[key] = names
+    return names
+
+
+def _is_placeholder_test_ref(ref: str) -> bool:
+    """占位示例（`test_x.py` / `path/to/test_foo.py` / `<test>.py`）不算真实引用。"""
+    r = ref.replace("\\", "/").strip()
+    if "<" in r or ">" in r:
+        return True
+    parts = r.split("/")
+    stem = Path(parts[-1]).stem.lower()
+    if stem in _PLACEHOLDER_TEST_STEMS:
+        return True
+    return any(p.lower() in _PLACEHOLDER_PATH_SEGS for p in parts[:-1])
+
+
+def _foreign_test_ref_reason(ref: str) -> str:
+    """跨仓/绝对路径 → 非本仓存在性判定（返回理由，空串 = 本仓引用）。"""
+    r = ref.replace("\\", "/")
+    if _ABS_TEST_PATH_RE.match(r):
+        return "绝对路径"
+    if ".." in r.split("/"):
+        return "跨仓相对路径"
+    return ""
+
+
+def _test_file_index(project_root: Path, test_glob: str) -> dict[str, list[str]]:
+    """项目内 `<test_glob>` 的 basename → 相对路径列表（一次扫描，缓存）。"""
+    key = (str(project_root), test_glob)
+    cached = _TEST_FILE_INDEX_CACHE.get(key)
+    if cached is not None:
+        return cached
+    root = Path(project_root)
+    mapping: dict[str, list[str]] = {}
+    try:
+        for f in root.rglob(test_glob):
+            try:
+                rel = f.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if set(rel.split("/")[:-1]) & _TEST_SCAN_PRUNE_DIRS:
+                continue
+            mapping.setdefault(f.name, []).append(rel)
+    except OSError:
+        pass
+    for hits in mapping.values():
+        hits.sort()
+    _TEST_FILE_INDEX_CACHE[key] = mapping
+    return mapping
+
+
+def _test_file_defs(path: Path) -> set[str]:
+    """单个测试文件内 def 的 test_* 名集合（`文件::函数` 精确绑定，缓存）。"""
+    key = str(path)
+    cached = _TEST_FILE_DEFS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        names = set(_TEST_DEF_RE.findall(
+            Path(path).read_text(encoding="utf-8", errors="replace")))
+    except OSError:
+        names = set()
+    _TEST_FILE_DEFS_CACHE[key] = names
+    return names
+
+
+def _resolve_test_file(ref: str, project_root: Path, test_root: str,
+                       test_glob: str) -> tuple[str, str]:
+    """解析一条测试文件引用 → (state, detail)，state ∈ {ok, missing, skip}。
+
+    一级：项目根相对直解（`tests/unit/test_a.py` / `engines/**/test_a.py`）；
+    二级：basename 兜底（`test_a.py` 或路径写歪但同名测试存在）；
+    跨仓（`../`）/绝对路径 → skip（不参与本仓存在性判定，debug 记录）；
+    多级相对路径且首段在项目内不存在（如 `otherrepo/tests/test_a.py`）→ skip。
+    """
+    r = ref.replace("\\", "/").strip()
+    while r.startswith("./"):
+        r = r[2:]
+    if (Path(project_root) / r).is_file():
+        return "ok", r
+    index = _test_file_index(project_root, test_glob)
+    if "/" not in r:
+        hits = index.get(r, [])
+        if hits:
+            return "ok", hits[0]
+        return "missing", f"{test_root}/{r}"
+    base = r.rsplit("/", 1)[-1]
+    hits = index.get(base, [])
+    if hits:
+        for h in hits:
+            if h == r or h.endswith("/" + r):
+                return "ok", h
+        return "ok", hits[0]
+    first = r.split("/")[0]
+    if first in (test_root, "tests", "test"):
+        # 测试根前缀的缺失路径 = 真缺失（不因测试根尚未建立而静默跳过）
+        return "missing", r
+    if first and not (Path(project_root) / first).exists():
+        return "skip", r
+    return "missing", r
+
+
+def _blank_ref_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    """把已消费的 token 段替换为等长空白（避免同段被下一级正则重复解释）。"""
+    if not spans:
+        return text
+    chars = list(text)
+    for a, b in spans:
+        for k in range(a, min(b, len(chars))):
+            chars[k] = " "
+    return "".join(chars)
+
+
+def _accept_test_ref_findings(doc, section_lines: list[str],
+                              section_start: int, project_root: Path,
+                              acfg: dict) -> list[Finding]:
+    """DoD 节引用的测试文件/测试函数必须存在（I-149②，P1-1 三级提取）。
+
+    引用形态（配置 `acceptance.test_root` / `test_file_glob`）：
+      · 文件：`tests/unit/test_x.py` / `engines/pkg/test_x.py` / `test_x.py`
+        → 项目根相对直解，未命中再按 basename 兜底（嵌套/包内/裸名）；
+      · `文件::函数`：函数必须**在该文件**内有 def；
+      · 模块：`tests.test_x` → `<test_root>/test_x.py`；
+      · 裸函数：`test_xxx` → 必须在 `<project>/<test_root>/**/<glob>` 中有 def。
+    围栏代码块整段不参与（`_accept_section_slice` 置空）；行内 code 里的
+    占位示例（`test_x.py` / `<test>`）按占位表剔除；跨仓/绝对路径跳过。
+    找不到 → ERROR `ACCEPT-TEST-MISSING`（R39 `enforceable: yes`，缺测试即挂账）。
+    """
+    test_root = str(acfg.get("test_root", _ACCEPT_DEFAULT_TEST_ROOT))
+    test_glob = str(acfg.get("test_file_glob", _ACCEPT_DEFAULT_TEST_GLOB))
+    findings: list[Finding] = []
+    reported_files: set[str] = set()
+    pair_seen: set[tuple[str, str]] = set()
+    module_seen: set[str] = set()
+    func_line: dict[str, int] = {}
+
+    def _missing_file(ref: str, detail: str, line_no: int) -> None:
+        if ref in reported_files:
+            return
+        reported_files.add(ref)
+        findings.append(Finding(
+            level="ERROR", code="ACCEPT-TEST-MISSING",
+            doc_rel=doc.rel_path, line=line_no,
+            message=(f"R39：DoD 引用的测试文件不存在（{detail}）——"
+                     f"「引用的测试不存在 = 挂账」（R39 落地纪律）"),
+            fix_hint="补建该测试文件，或把引用改成实际存在的测试/探针",
+            auto_fixable=False))
+
+    for off, text in enumerate(section_lines):
+        if not text.strip():
+            continue
+        line_no = section_start + 2 + off  # 1-based：标题下一行起
+        work = text
+        # ① `文件::函数`（精确绑定：函数须在该文件内）
+        spans: list[tuple[int, int]] = []
+        for m in _TEST_PAIR_REF_RE.finditer(work):
+            ref = m.group(1) + m.group(2)
+            func = m.group(3)
+            spans.append(m.span())
+            if _is_placeholder_test_ref(ref) or _is_placeholder_test_ref(func):
+                _accept_test_debug(f"占位示例跳过: {ref}::{func} (line {line_no})")
+                continue
+            reason = _foreign_test_ref_reason(ref)
+            if reason:
+                _accept_test_debug(f"跨仓/绝对路径跳过: {ref}（{reason}, line {line_no}）")
+                continue
+            if (ref, func) in pair_seen:
+                continue
+            pair_seen.add((ref, func))
+            state, detail = _resolve_test_file(ref, project_root, test_root,
+                                               test_glob)
+            if state == "skip":
+                _accept_test_debug(f"外部路径跳过: {ref}（首段不在项目内, line {line_no}）")
+                continue
+            if state == "missing":
+                _missing_file(ref, detail, line_no)
+                continue
+            if func not in _test_file_defs(Path(project_root) / detail):
+                findings.append(Finding(
+                    level="ERROR", code="ACCEPT-TEST-MISSING",
+                    doc_rel=doc.rel_path, line=line_no,
+                    message=(f"R39：DoD 引用的测试函数不存在（{func}）——"
+                             f"{detail} 中未找到 def {func}"),
+                    fix_hint="补建该测试函数，或把引用改成实际存在的测试",
+                    auto_fixable=False))
+        work = _blank_ref_spans(work, spans)
+        # ② 文件路径（可嵌套/包内/裸名）
+        spans = []
+        for m in _TEST_FILE_REF_RE.finditer(work):
+            ref = m.group(1) + m.group(2)
+            spans.append(m.span())
+            if _is_placeholder_test_ref(ref):
+                _accept_test_debug(f"占位示例跳过: {ref} (line {line_no})")
+                continue
+            reason = _foreign_test_ref_reason(ref)
+            if reason:
+                _accept_test_debug(f"跨仓/绝对路径跳过: {ref}（{reason}, line {line_no}）")
+                continue
+            state, detail = _resolve_test_file(ref, project_root, test_root,
+                                               test_glob)
+            if state == "skip":
+                _accept_test_debug(f"外部路径跳过: {ref}（首段不在项目内, line {line_no}）")
+                continue
+            if state == "missing":
+                _missing_file(ref, detail, line_no)
+        work = _blank_ref_spans(work, spans)
+        # ③ 模块 `tests.test_x`
+        spans = []
+        for m in _TEST_MODULE_REF_RE.finditer(work):
+            name = m.group(1)
+            spans.append(m.span())
+            if _is_placeholder_test_ref(name):
+                continue
+            if name in module_seen:
+                continue
+            module_seen.add(name)
+            target = (Path(project_root) / test_root / f"{name}.py").is_file()
+            if target:
+                continue
+            findings.append(Finding(
+                level="ERROR", code="ACCEPT-TEST-MISSING",
+                doc_rel=doc.rel_path, line=line_no,
+                message=(f"R39：DoD 引用的测试模块不存在（{test_root}.{name}）"),
+                fix_hint=f"补建 {test_root}/{name}.py，或改引用",
+                auto_fixable=False))
+        work = _blank_ref_spans(work, spans)
+        # ④ 裸函数 `test_xxx`（文件/模块名 token 已在上游抹空）
+        for m in _TEST_FUNC_REF_RE.finditer(work):
+            name = m.group(1)
+            if name.endswith("_") or _is_placeholder_test_ref(name):
+                continue
+            func_line.setdefault(name, line_no)
+
+    if func_line:
+        defined = _defined_test_names(project_root, test_root, test_glob)
+        if defined is not None:
+            for name in sorted(func_line):
+                if name in defined:
+                    continue
+                findings.append(Finding(
+                    level="ERROR", code="ACCEPT-TEST-MISSING",
+                    doc_rel=doc.rel_path, line=func_line[name],
+                    message=(f"R39：DoD 引用的测试函数不存在（{name}）——"
+                             f"在 {test_root}/ 下未找到 def {name}"),
+                    fix_hint="补建该测试函数，或把引用改成实际存在的测试",
+                    auto_fixable=False))
+    return findings
+
+
+def check_acceptance(index: DocIndex, config: dict,
+                     project_dir: Optional[Path] = None) -> list[Finding]:
     """R39 机器判据：proposal/plan/spec 类文档必须带可判定的验收标准节。
 
     作用域（仅三类文档，避免把 reference/report 卷进来）：
       ① frontmatter `type` ∈ `acceptance.type_values`（默认 proposal/plan/spec）；
-      ② 或路径位于 `acceptance.plan_dirs`（默认 `docs/plans`）之下。
+      ② 或路径位于 `acceptance.plan_dirs`（默认 `docs/plans`）之下；
+      ③ 或（I-154）位于 `acceptance.marker_globs`（默认 `docs/*.md`，顶层
+         非递归）且**已带**验收节——顶层战略/总纲类文档一旦自declared DoD，
+         其 DoD 引用面进机检（缺节判定仍由 type/目录承担，不由「有节」定义）。
     通过判据：正文含 `## 验收标准`（或 `## DoD`）节——标题层级 1-6 均可，
     标题文本以所需节名开头（容忍「验收标准（可判定）」这类后缀）。
+    硬排除（I-149①）：`acceptance.exclude_dirs`（默认 docs/archive、
+    docs/90_归档、90_归档）与 `acceptance.exclude_suffixes`（默认 .render.md /
+    .render.html 派生镜像）——归档规划文档与渲染副本缺节不报。
+    引用判据（I-149②）：验收节内引用的 `test_*.py` 文件 / `tests.test_x`
+    模块 / `test_xxx` 函数必须存在，否则 ERROR `ACCEPT-TEST-MISSING`
+    （R39 `enforceable: yes`；`acceptance.check_test_refs=false` 可关）。
     豁免：**正文标记** `> R39 豁免：<非空理由>`（机检只认 blockquote + 非空
     理由；空理由 = 无理由豁免，仍报 ERROR）。
       —— 与 R39 规则正文的偏离：规则写「frontmatter `acceptance: none` +
@@ -2208,6 +2650,7 @@ def check_acceptance(index: DocIndex, config: dict) -> list[Finding]:
     if not config["checks"].get("acceptance", {}).get("enabled", False):
         return []
     acfg = config.get("acceptance", {}) or {}
+    root = Path(project_dir or config.get("_project_dir") or Path.cwd())
     type_values = {str(t).strip().lower()
                    for t in acfg.get("type_values", _ACCEPT_DEFAULT_TYPES)}
     plan_dirs = [str(d).strip().strip("/") for d in
@@ -2218,19 +2661,38 @@ def check_acceptance(index: DocIndex, config: dict) -> list[Finding]:
     marker = str(acfg.get("exempt_marker", _ACCEPT_DEFAULT_MARKER)).strip()
     marker_re = re.compile(
         r"^\s*>\s*" + re.escape(marker) + r"\s*[:：]\s*(\S.*)$")
-    heading_re = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+    exclude_dirs = [str(d).strip().strip("/") for d in
+                    acfg.get("exclude_dirs", _ACCEPT_DEFAULT_EXCLUDE_DIRS)
+                    if str(d).strip()]
+    exclude_suffixes = tuple(
+        str(s).strip() for s in
+        acfg.get("exclude_suffixes", _ACCEPT_DEFAULT_EXCLUDE_SUFFIXES)
+        if str(s).strip())
+    marker_globs = [str(g).strip() for g in
+                    acfg.get("marker_globs", ("docs/*.md",)) if str(g).strip()]
+    check_test_refs = bool(acfg.get("check_test_refs", True))
 
     findings: list[Finding] = []
     for doc in index.docs:
+        rel = doc.rel_path.replace("\\", "/")
+        if any(rel == d or rel.startswith(d + "/") for d in exclude_dirs):
+            continue
+        if exclude_suffixes and rel.endswith(exclude_suffixes):
+            continue
         doc_type = str(doc.frontmatter.get("type", "")).strip().lower()
         in_scope = doc_type in type_values or any(
-            doc.rel_path == d or doc.rel_path.startswith(d + "/")
-            for d in plan_dirs)
-        if not in_scope:
-            continue
+            rel == d or rel.startswith(d + "/") for d in plan_dirs)
         lines = doc.raw.split("\n")
         fenced = _fenced_lines(lines)
-        has_section = False
+        # marker_globs：先算「是否自declared验收节」再纳入（③）
+        sec_start, sec_lines, _sec_level = _accept_section_slice(
+            lines, fenced, sections)
+        if not in_scope and sec_start >= 0:
+            # Path.match：`*` 不跨 `/`（fnmatch 会跨，docs/sub/x.md 会误纳）
+            in_scope = any(Path(rel).match(g) for g in marker_globs)
+        if not in_scope:
+            continue
+        has_section = sec_start >= 0
         exempt_reason = ""
         for i, line in enumerate(lines):
             if i < (doc.fm_end or 0) or i in fenced:
@@ -2239,21 +2701,21 @@ def check_acceptance(index: DocIndex, config: dict) -> list[Finding]:
             if m and m.group(1).strip():
                 exempt_reason = m.group(1).strip()
                 continue
-            hm = heading_re.match(line.strip())
-            if hm and any(hm.group(1).strip().startswith(s) for s in sections):
-                has_section = True
-        if has_section or exempt_reason:
+        if not has_section and not exempt_reason:
+            findings.append(Finding(
+                level="ERROR", code="ACCEPT-MISSING",
+                doc_rel=doc.rel_path, line=1,
+                message=(f"R39：规划/规格类文档缺少可判定验收标准节"
+                         f"（需 `## 验收标准` 或 `## DoD`；当前 type="
+                         f"{doc_type or '未声明'}）"),
+                fix_hint=("补 `## 验收标准` 节（每条含可实跑命令/阈值/边界样本），"
+                          f"或写正文豁免标记 `> {marker}：<非空理由>`"),
+                auto_fixable=False,
+            ))
             continue
-        findings.append(Finding(
-            level="ERROR", code="ACCEPT-MISSING",
-            doc_rel=doc.rel_path, line=1,
-            message=(f"R39：规划/规格类文档缺少可判定验收标准节"
-                     f"（需 `## 验收标准` 或 `## DoD`；当前 type="
-                     f"{doc_type or '未声明'}）"),
-            fix_hint=("补 `## 验收标准` 节（每条含可实跑命令/阈值/边界样本），"
-                      f"或写正文豁免标记 `> {marker}：<非空理由>`"),
-            auto_fixable=False,
-        ))
+        if has_section and check_test_refs and not exempt_reason:
+            findings.extend(_accept_test_ref_findings(
+                doc, sec_lines, sec_start, root, acfg))
     return findings
 
 
@@ -3091,6 +3553,99 @@ def _check_one_plan_doc(doc, c: dict,
     return findings
 
 
+# I-154①：plan_doc_structure 候选面显式纳入（不改成扫全部 docs——历史
+# 误伤两度实证）。三档身份信号：
+#   ① 既有：frontmatter review 键 / `<!-- plan-doc: vN -->` 版本锚；
+#   ② 新增：frontmatter type ∈ {proposal, plan, spec}（位置不限，归档/草稿区除外）
+#      ——覆盖 docs/ 顶层与 docs/drafts 之外的施工型规划文档；
+#   ③ 新增：docs/ 顶层（非递归）且自带 `## 验收标准`/`## DoD` 节——战略/总纲类
+#      文档一旦 declared DoD，即视为规划文档纳入闸（DOC-100/101 类）。
+#      P2-4：该档只对规划类类型开放，`type` ∈ _PLAN_STRUCT_NON_PLAN_TYPES
+#      （report/reference/governance/...）排除——否则顶层报告/规格文档只要写了
+#      验收节就被套 14 项施工拷问（误红）。
+# 归档（archive/90_归档）与草稿（drafts）是退役/未成稿区，按 DOC-041 §4#2
+# 「在途不追溯」不追溯；具名豁免走正文标记 `> PLAN-STRUCT 豁免：<理由>`。
+_PLAN_STRUCT_SCOPE_TYPES = ("proposal", "plan", "spec")
+# P2-4（2026-10-22 二轮）：`docs/*.md` + 自带验收节这一档只对**规划类**开放。
+# 旧实现 type 不限 ⇒ 顶层 `type: report` 的报告/规格文档只要写了 `## DoD`
+# 就被套上 14 项施工拷问（误红）。非规划类型在此显式排除；无 type 仍按旧
+# 口径纳入（历史文档常缺 type）；显式规划标记（review 键 / plan-doc 版本锚）
+# 是独立身份信号，不受本表影响。
+_PLAN_STRUCT_NON_PLAN_TYPES = frozenset({
+    "report", "reference", "governance", "index", "readme", "changelog",
+    "memo", "log", "faq", "howto", "tutorial", "release-note", "notice",
+})
+_PLAN_STRUCT_SCOPE_EXCLUDE_DIRS = ("archive", "90_归档", "drafts")
+_PLAN_STRUCT_TOP_MARKERS = ("验收标准", "DoD")
+_PLAN_STRUCT_EXEMPT_MARKER = "PLAN-STRUCT 豁免"
+_PLAN_STRUCT_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+# 版本锚必须形如 `<!-- plan-doc: v1 -->`（含数字版本）——旧判据用裸子串
+# `"plan-doc:" in raw`，README 里描述锚形态的散文也会把自身变成候选
+# （I-154 实测：doc-governance/README 被误纳 → 14 ERROR）。
+_PLAN_DOC_ANCHOR_RE = re.compile(r"<!--\s*plan-doc:\s*v\d+")
+_PLAN_STRUCT_EXEMPT_RE = re.compile(
+    r"^\s*>\s*PLAN-STRUCT 豁免\s*[:：]\s*(\S.*)$")
+# P2-3（2026-10-22 二轮）：豁免不得是自由文本「免」——理由须成句（≥8 字）且
+# 不得是占位词；生效清单在 audit/verbose 下以 INFO `PLAN-STRUCT-EXEMPT` 列出
+# （可审计，不再「静默吸收」）。结构性审批面仍缺（见 evidence 残余）。
+_PLAN_STRUCT_EXEMPT_MIN_REASON = 8
+_PLAN_STRUCT_EXEMPT_PLACEHOLDERS = frozenset({
+    "x", "xx", "xxx", "todo", "tbd", "n/a", "na", "-", "--", "无", "略",
+    "待补", "待定", "稍后", "同上", "不需要",
+})
+
+
+def _is_docs_top_level(rel: str) -> bool:
+    """`docs/*.md`（**非递归**；fnmatch 的 `*` 会跨 `/`，不能直接用）。"""
+    return rel.startswith("docs/") and rel.count("/") == 1 and rel.endswith(".md")
+
+
+def _plan_struct_scope_candidate(doc, rel: str) -> bool:
+    """I-154① 身份信号扩展：type 显式纳入 / docs 顶层 + 自带验收节。"""
+    if any(p in _PLAN_STRUCT_SCOPE_EXCLUDE_DIRS for p in rel.split("/")[:-1]):
+        return False
+    doc_type = str((doc.frontmatter or {}).get("type", "")).strip().lower()
+    if doc_type in _PLAN_STRUCT_SCOPE_TYPES:
+        return True
+    if doc_type in _PLAN_STRUCT_NON_PLAN_TYPES:
+        return False  # P2-4：非规划类型不因「自带验收节」被当规划文档
+    if not _is_docs_top_level(rel):
+        return False
+    lines = doc.raw.split("\n")
+    fenced = _fenced_lines(lines)
+    for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        hm = _PLAN_STRUCT_HEADING_RE.match(line.strip())
+        if hm and any(hm.group(2).strip().startswith(s)
+                      for s in _PLAN_STRUCT_TOP_MARKERS):
+            return True
+    return False
+
+
+def _plan_struct_exempt_reason(doc) -> str:
+    """正文具名豁免 `> PLAN-STRUCT 豁免：<理由>`（围栏内不算；P2-3 收紧）。
+
+    理由须成句（去掉首尾空白后 ≥ `_PLAN_STRUCT_EXEMPT_MIN_REASON` 字）且不是
+    占位词——否则视为无理由，仍走 14 项结构判据。
+    """
+    lines = doc.raw.split("\n")
+    fenced = _fenced_lines(lines)
+    for i, line in enumerate(lines):
+        if i < (doc.fm_end or 0) or i in fenced:
+            continue
+        m = _PLAN_STRUCT_EXEMPT_RE.match(line)
+        if not m:
+            continue
+        reason = m.group(1).strip().rstrip("。.")
+        if len(reason) < _PLAN_STRUCT_EXEMPT_MIN_REASON:
+            continue
+        if reason.lower() in _PLAN_STRUCT_EXEMPT_PLACEHOLDERS:
+            continue
+        return reason
+    return ""
+
+
 def check_plan_doc_structure(index: DocIndex, config: dict,
                              project_dir: Optional[Path] = None) -> list[Finding]:
     """计划文档结构闸（W2 plan_doc_structure；W4 增批次成员子集拷问）。
@@ -3121,10 +3676,18 @@ def check_plan_doc_structure(index: DocIndex, config: dict,
     # 仅当受检文档是批次成员、必答子集无法解析时 fail-closed（下方逐文档判定）。
     suite, suite_err = _load_suite(project_dir)
     findings: list[Finding] = []
+    # P2-3：豁免清单可审计——audit/verbose 以 INFO 列出（不静默吸收）
+    verbose = bool(config.get("_verbose") or config.get("verbose"))
+    exempt_rows: list[tuple[str, str, str]] = []
     constants["markers"]
     review_key = constants["review_key"]
     inherit_heading = suite["sections"]["inherit"] if suite else None
     for doc in index.docs:
+        # 证据目录不是规划正文：评审/修复证据会引用版本锚与验收标准字样
+        # （I-146 已把 governance/inbox/evidence/** 排除出 ID/写盘/链接扫描，
+        # 本闸同口径），否则证据文件被 PLAN-MARKER/Q 误判（2026-10-22 集实证）。
+        if doc.rel_path.replace("\\", "/").startswith("governance/inbox/evidence/"):
+            continue
         # DOC-056：plan_kind 声明**独立触发**七面闸（不依赖 review 键 / plan-doc 锚 /
         # type——否则无档位声明的 execution-plan 可静默逃闸，三审 P1-1）
         fm = doc.frontmatter or {}
@@ -3144,15 +3707,33 @@ def check_plan_doc_structure(index: DocIndex, config: dict,
         # <!-- plan-doc: v1 -->。仅含 marker 节但无声明 = 规则生效前的历史
         # 规划文档，按 DOC-041 §4#2「在途不追溯」跳过（W2 集成实测：全仓
         # 扫描 644 误伤 + 历史文档 2026-09-26 老 Q 格式误伤，两度修正后口径）。
+        rel = doc.rel_path.replace("\\", "/")
+        base_name = rel.rsplit("/", 1)[-1]
+        # 规则生效前的存量具名豁免（wiring-constants plan_doc.legacy_exempt）：
+        # 对全部 plan_doc_structure 判据生效——否则 I-154① 的 type 纳入会把
+        # 这批历史规划文档从「仅免 PLAN-UNDECLARED」变成 14 条 ERROR/篇。
+        # 豁免有名有姓（逐文件），新增不授。
         is_candidate = (
             (doc.frontmatter is not None and review_key in doc.frontmatter)
-            or "plan-doc:" in doc.raw
+            or _PLAN_DOC_ANCHOR_RE.search(doc.raw) is not None
+            or _plan_struct_scope_candidate(doc, rel)  # I-154①
         )
+        if base_name in constants.get("legacy_exempt", []):
+            # P2-3：只登记「本会被这条闸判到」的豁免，避免把归档/渲染副本噪声
+            # 也列成豁免生效。docs/plans 下的 legacy 文档另涉 PLAN-UNDECLARED。
+            if is_candidate or rel.startswith("docs/plans/"):
+                exempt_rows.append(("legacy_exempt", rel, base_name))
+            continue
+        # I-154①：具名正文豁免（每篇单独给理由；禁批量授）——豁免仍「可见」
+        # （会进入候选判定），只是不参与结构判据。
+        exempt_reason = _plan_struct_exempt_reason(doc) if is_candidate else ""
+        if exempt_reason:
+            exempt_rows.append(("marker", rel, exempt_reason))
+            continue
         # PLAN-UNDECLARED：docs/plans 下的新规划文档必须显式声明（review
         # 键或 plan-doc 锚）——否则「省略声明」即可逃出闸（2026-10-09 体检
         # #1）。规则生效前的存量文档在 wiring-constants plan_doc.legacy_exempt
         # 具名豁免（豁免有名有姓，新增不授）。
-        rel = doc.rel_path.replace("\\", "/")
         if rel.startswith("docs/plans/") and rel.endswith(".md"):
             fm_type = (doc.frontmatter or {}).get("type")
             # 仅约束施工依据型（type: proposal）；无 frontmatter 无法分类也纳入；
@@ -3160,9 +3741,9 @@ def check_plan_doc_structure(index: DocIndex, config: dict,
             in_plan_queue = (fm_type == "proposal") or (not fm_type)
             declared = (
                 (doc.frontmatter is not None and review_key in doc.frontmatter)
-                or "plan-doc:" in doc.raw
+                or _PLAN_DOC_ANCHOR_RE.search(doc.raw) is not None
             )
-            base = rel.rsplit("/", 1)[-1]
+            base = base_name
             if in_plan_queue and not declared and base not in constants.get("legacy_exempt", []):
                 findings.append(Finding(
                     level="ERROR", code="PLAN-UNDECLARED", doc_rel=doc.rel_path,
@@ -3196,6 +3777,13 @@ def check_plan_doc_structure(index: DocIndex, config: dict,
             continue
         findings.extend(_check_one_plan_doc(
             doc, constants, required_qs=set(suite["task_types"][tt])))
+    if verbose:
+        for kind, rel, detail in exempt_rows:
+            findings.append(Finding(
+                level="INFO", code="PLAN-STRUCT-EXEMPT",
+                doc_rel=rel, line=1,
+                message=(f"PLAN-STRUCT 豁免生效（{kind}）：{detail}"),
+                fix_hint="豁免须逐篇具名给理由；批量/占位理由不生效（P2-3）"))
     return findings
 
 
@@ -3886,6 +4474,18 @@ _SEVERITY_EXEMPT_CODES = frozenset({
     "INDEX-BASELINE-STALE",        # 设计 WARNING：只降不升
     "INDEX-BASELINE-HAND-EXPAND",  # 设计 WARNING：手工扩宽可疑
     "INDEX-ROW-ADDED",             # 设计 INFO：auto-index 成功提示
+    # P2-3：豁免台账条目是 audit 的 INFO 清单，不得被 check 级 severity 抬成 ERROR
+    "PLAN-STRUCT-EXEMPT",
+})
+
+# P2-1（2026-10-22 二轮）：R39 新增硬判据的**不可降级码**。
+# severity 覆盖是「按 check 全码改写」，I-154② 的 verify 配置把 acceptance
+# 整个降 WARNING（清退存量 ACCEPT-MISSING 的 advisory 语义）时，会把
+# `ACCEPT-TEST-MISSING`（R39 `enforceable: yes`）一并降级 ⇒ 该硬判据在唯一
+# 自动面没有阻断面。此处按 code 豁免：存量 `ACCEPT-MISSING` 仍可 advisory，
+# 新码恒 ERROR。新增 enforceable 硬码请登记到本表。
+_SEVERITY_HARD_CODES = frozenset({
+    "ACCEPT-TEST-MISSING",
 })
 
 
@@ -3940,13 +4540,16 @@ def run_checks(index: DocIndex, config: dict, fix: bool = False,
             else:
                 findings = fn(index, config)
             # severity 配置生效：显式配置的级别覆盖代码默认
-            # （*-FIXED / 崩溃项 / 结构性非阻断码除外，见 _SEVERITY_EXEMPT_CODES）
+            # （*-FIXED / 崩溃项 / 结构性非阻断码 / 硬判据码除外，
+            #  见 _SEVERITY_EXEMPT_CODES、_SEVERITY_HARD_CODES）
             sev = check_cfg.get("severity")
             if sev in ("ERROR", "WARNING", "INFO"):
                 for f in findings:
                     if f.code.endswith("-FIXED") or f.code.startswith("CHECK-CRASH"):
                         continue
                     if f.code in _SEVERITY_EXEMPT_CODES:
+                        continue
+                    if f.code in _SEVERITY_HARD_CODES:
                         continue
                     f.level = sev
             all_findings.extend(findings)
@@ -4142,17 +4745,16 @@ def main() -> int:
         # TK-0004（hypit 反馈）：与 check-html-doc 钩子 read_config 同构——
         # 自动发现项目配置（config/doc-governance.json → doc-governance.json），
         # 找不到才回退内置默认；报告头必须标明实际用的配置，杜绝「默认」静默全量误报。
-        for _candidate in (project_dir / "config" / "doc-governance.json",
-                           project_dir / "doc-governance.json"):
-            if _candidate.is_file():
-                config_path = _candidate
-                break
+        # I-147：选择逻辑收敛到单一入口（双份并存 → 明确警告，不静默分叉）。
+        config_path = resolve_project_config(project_dir,
+                                             consumer="doc_governance")
     config = load_config(config_path)
     # TK-0073：收件箱闸的新态来源（--staged → index；缺省 → 工作树）；旧态恒 HEAD
     config["_staged"] = bool(args.staged)
     config["_base"] = args.base
     config["_auto_index"] = bool(args.auto_index)
     config["_record_baseline"] = bool(args.record_baseline)
+    config["_verbose"] = bool(args.verbose)  # P2-3：豁免清单在 verbose 下可见
     if args.auto_index and args.fix:
         print("❌ --auto-index 与 --fix 互斥（DOC-102）", file=sys.stderr)
         return 2

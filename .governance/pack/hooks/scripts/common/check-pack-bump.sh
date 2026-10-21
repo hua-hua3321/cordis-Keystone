@@ -81,6 +81,7 @@ echo "  → pack 覆盖面变更（$N 个文件）——check-bump 义务机检�
 if ! (cd "$CG_ROOT" && "$PYTHON" "$PACK" check-bump); then
     echo "  ❌ pack 内容已变但未 bump / 指纹未固化"
     echo "     修法：python3 scripts/governance_pack.py bump --reason '…' --changed '…'"
+    echo "           --changed 必须逐文件（可重复/逗号分隔）；空列表或目录级（engines、engines/）会被拒（I-151③）"
     echo "     再：python3 scripts/governance_pack.py check-bump --record"
     echo "     跳过: HOOKS_SKIP=check-pack-bump git commit"
     exit 1

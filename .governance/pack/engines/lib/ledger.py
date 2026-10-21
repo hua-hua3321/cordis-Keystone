@@ -214,6 +214,33 @@ def read_section(governance_dir: Path, section: str,
     return out
 
 
+def find_skiplog_entry(governance_dir: Path, gate: str,
+                       pre_commit_sha: str) -> dict | None:
+    """同 `(gate, pre_commit_sha)` 的既有 skip-log 行（去重判据单源）。"""
+    for row in read_section(governance_dir, SECTION_SKIP_LOG):
+        if row.get("gate") == gate and row.get("pre_commit_sha") == pre_commit_sha:
+            return row
+    return None
+
+
+def append_skiplog(governance_dir: Path, gate: str, ts: str,
+                   pre_commit_sha: str, reason: str) -> tuple[dict, bool]:
+    """skip-log 去重写入口（I-153②）：同 `(gate, pre_commit_sha)` 不重复追加。
+
+    病根：同一提交上重跑被拒的 pre-commit（或同一豁免被多个钩子触发）会写出
+    多条 `(gate, pre_commit_sha)` 相同的行——「跳过次数」审计因此失真（阈值
+    告警与孤儿豁免对账都按行数聚合）。去重后返回既有行 + `False`；新写入
+    返回新行 + `True`。判据键 = `(gate, pre_commit_sha)`（时间戳/原因不参与：
+    同一次跳过的重试不该因秒数不同而算两次）。
+    """
+    existing = find_skiplog_entry(governance_dir, gate, pre_commit_sha)
+    if existing is not None:
+        return existing, False
+    entry = append_entry(governance_dir, SECTION_SKIP_LOG,
+                         make_skiplog_entry(gate, ts, pre_commit_sha, reason))
+    return entry, True
+
+
 def runtime_read_paths(repo_root: Path, section: str,
                        filename: str | None = None) -> list[Path]:
     """运行时台账节的**读取路径**列表（顺序 = 读取优先级）。

@@ -20,7 +20,9 @@ mode、`subprocess.run(["cp",…])`、`os.system`、`from shutil import copyfile
 判据全部走 AST + import 别名归一（`from shutil import copyfile` / `import os as
 _o`），不做全文件正则猜测；`.sh` 内 `python… - <<'PY'` heredoc 的正文按 Python
 AST 扫（BL016，detector v3：把 hooks/install.sh 这类「shell 包 Python」的跨仓
-写盘纳入视野；只认解释器 stdin + 可解析正文，防误报）。
+写盘纳入视野；只认解释器 stdin + 可解析正文，防误报）。v4（I-155）补齐
+`cat … <<'PY' | python3 -`（管道喂解释器）、`<<-` 与命令段跨反斜杠续行；
+远端 `ssh … python3 -` 与嵌套/动态 heredoc 列入 `KNOWN_UNDETECTABLE`。
 已知不可检形态见 `KNOWN_UNDETECTABLE` 与
 `scripts/check-apply-contract.py` 的「已知不可检形态」清单（诚实降级：闸只
 声明它能证明的；动态分派/C 扩展/外部进程由运行时执法腿兜底）。
@@ -40,7 +42,10 @@ from pathlib import Path
 # v2 = R4 ★① 白名单写盘 + 未知兜底（取代 v1 denylist 原语表）
 # v3 = BL016 heredoc 语言腿：`.sh` 内 `python3 - <<'PY'` 正文按 Python AST
 #      扫描（hooks/install.sh 跨仓配置写盘不再在 apply-contract 视野外）
-DETECTOR_VERSION = 3
+# v4 = I-155 heredoc 形态补全：管道喂解释器（`cat <<'PY' | python3 -`）、
+#      命令段跨反斜杠续行（解释器/分隔符不共行）；远端 `ssh … python3 -` 与
+#      嵌套/动态 heredoc 如实登记为 KNOWN_UNDETECTABLE（不谎报覆盖）
+DETECTOR_VERSION = 4
 
 # ── 扫描面（★P1-1：DISCOVER_DIRS 与 rglob 统一为**仓根全量**）────────
 # 显式 deny 目录表：命中即剪枝（不再靠「白名单目录」隐含排除）。
@@ -77,9 +82,17 @@ KNOWN_UNDETECTABLE: tuple[tuple[str, str], ...] = (
                      "**不静默跳过**：闸按 `unparsable` 记为一个待判站点"),
     ("非登记后缀的载体", "deny 目录内的内容（archive/docs/logs/candidates/"
                          "rules）与二进制载体不在扫描面内（见 DENY_DIR_NAMES）"),
-    ("shell heredoc 内其它语言", "只识别 `python… - <<'DELIM'`（解释器 stdin）且正文可"
-                             " AST 解析的 heredoc（BL016）；heredoc 里嵌 ruby/perl/"
-                             "node 等其它语言、或写进文件的代码不进静态腿"),
+    ("shell heredoc 内其它语言", "只识别「解释器 stdin + 正文可 AST 解析」的 heredoc"
+                             "（BL016 v3；I-155 v4 补 `cat … <<'PY' | python3 -` 管道、"
+                             "`<<-`、命令段跨反斜杠续行）。heredoc 里嵌 ruby/perl/node"
+                             " 等其它语言、或写进文件的代码不进静态腿"),
+    ("远端解释器执行（ssh）", "`ssh host python3 - <<'DELIM'` / `ssh host bash -s` 把正文送到"
+                          "**远端主机**执行：写盘发生在远端文件系统，静态腿不把远端路径"
+                          "计为本仓写盘站点（否则会把远端写入误判为本地跨仓写）；远端仓"
+                          "须用自己的闸/运行时审计覆盖"),
+    ("嵌套/动态 heredoc 通道", "`bash -c '…<<PY'` / `eval` / 变量或命令替换拼出的分隔符 / "
+                          "正文经 `exec` 动态执行：命令行段无法静态判定「解释器 stdin +"
+                          " 正文」，静态腿不猜（由运行时执法腿兜底）"),
 )
 
 # ── 写盘白名单（明确读 / 明确非文件操作）────────────────────────────
@@ -171,6 +184,18 @@ SH_HEREDOC_RE = re.compile(
 SH_PY_INTERP_RE = re.compile(
     r"(?:^|[\s;&|(`])(?:[^\s;&|()`]*/)?python[0-9.]*"  # python / python3 / 绝对路径
     r"(?=[\s;&|)`]|$)")
+# I-155：管道喂解释器（`cat <<'PY' | python3 -`）——heredoc 是**上游**命令的
+# stdin，解释器在下游；只认「段首即解释器」（含 sudo/env 前缀），防止把
+# `cat <<PY | grep python3` 误判为代码通道。`-c`/`-m` 不吃 stdin 代码，排除。
+SH_PIPE_PY_CMD_RE = re.compile(
+    r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*"
+    r"(?:(?:sudo|env|command|exec|time)\s+)*"
+    r"(?:[^\s;&|()`]*/)?python[0-9.]*")
+# I-155：远端执行（`ssh host python3 -`）——解释器在**远端**跑，正文写盘目标不在
+# 本仓文件系统。静态腿不把它计成本仓站点（避免把远端路径误判为本地跨仓写），
+# 如实登记在 KNOWN_UNDETECTABLE。出现在解释器之前的 ssh/scp 即判远端。
+SH_REMOTE_EXEC_RE = re.compile(
+    r"(?:^|[\s;&|(`])(?:ssh|scp|rsync|telnet)\b")
 
 
 @dataclass(frozen=True)
@@ -605,6 +630,53 @@ def _looks_like_path(target: str) -> bool:
             or "." in t)
 
 
+def _continued_prefix(clean_lines: list[str], i: int, col: int) -> str:
+    """第 i 行 col 之前的命令段 + **行尾反斜杠续行**的前序行（I-155）。
+
+    `python3 - \\` + 换行 + `  <<'PY'` 的分隔符在续行上：只看本行会漏掉
+    「解释器 stdin」这一判据，正文因此不进 AST 腿。
+    """
+    parts = [clean_lines[i][:col]]
+    k = i - 1
+    while k >= 0:
+        prev = clean_lines[k].rstrip()
+        if not prev.endswith("\\"):
+            break
+        parts.insert(0, prev[:-1])
+        k -= 1
+    return "\n".join(parts)
+
+
+def _continued_suffix(clean_lines: list[str], i: int, col: int) -> str:
+    """第 i 行 col 之后的命令段 + 行尾反斜杠续行的后续行（I-155 管道形态）。"""
+    parts = [clean_lines[i][col:]]
+    k = i + 1
+    while parts[-1].rstrip().endswith("\\") and k < len(clean_lines):
+        parts[-1] = parts[-1].rstrip()[:-1]
+        parts.append(clean_lines[k])
+        k += 1
+    return "\n".join(parts)
+
+
+def _pipe_feeds_python(tail: str) -> bool:
+    """heredoc 输出经管道喂给下游解释器（`cat <<'PY' | python3 -`）。
+
+    段首必须是解释器（可带 sudo/env/赋值前缀）；`-c`/`-m` 不读 stdin 代码。
+    """
+    for seg in tail.split("|")[1:]:
+        seg = seg.strip()
+        if SH_REMOTE_EXEC_RE.match(seg):
+            continue  # 远端解释器（ssh …）不计本仓站点，见 KNOWN_UNDETECTABLE
+        m = SH_PIPE_PY_CMD_RE.match(seg)
+        if not m:
+            continue
+        rest = seg[m.end():].lstrip()
+        if rest.startswith("-c") or rest.startswith("-m"):
+            continue
+        return True
+    return False
+
+
 def _shell_py_heredocs(clean: str, text: str) -> list[tuple[int, str, str]]:
     """`.sh` 内「python 解释器 stdin heredoc」→ [(正文起始行, 分隔符, 正文)]。
 
@@ -613,6 +685,8 @@ def _shell_py_heredocs(clean: str, text: str) -> list[tuple[int, str, str]]:
     - 正文从 **原文** `text` 切（不能用 clean——正文里的 `#` 行是 Python
       注释/字符串内容，清空会改变 AST）；
     - `<<-` 按 shell 语义剥除正文行首 tab；
+    - **续行**（命令段跨行，分隔符在续行/解释器在续行）按反斜杠续行拼接判定；
+    - **管道喂解释器**（`cat <<'PY' | python3 -`）在下游段首为解释器时成立；
     - 未闭合 heredoc 不猜内容（防止把余下全文当正文），跳过。
     """
     lines = text.split("\n")
@@ -625,12 +699,26 @@ def _shell_py_heredocs(clean: str, text: str) -> list[tuple[int, str, str]]:
         if "<<" not in line:
             i += 1
             continue
-        openers = [m for m in SH_HEREDOC_RE.finditer(line)
-                   if SH_PY_INTERP_RE.search(line[:m.start()])]
+        openers = []
+        for m in SH_HEREDOC_RE.finditer(line):
+            prefix = _continued_prefix(clean_lines, i, m.start())
+            py = SH_PY_INTERP_RE.search(prefix)
+            if py:
+                # 解释器在 ssh/scp 之后 ⇒ 远端执行，不计本仓站点
+                sh = SH_REMOTE_EXEC_RE.search(prefix)
+                if not (sh and sh.start() < py.start()):
+                    openers.append(m)
+                    continue
+            if _pipe_feeds_python(_continued_suffix(clean_lines, i, m.end())):
+                openers.append(m)
         if not openers:
             i += 1
             continue
         cursor = i + 1
+        # 续行：整条逻辑命令可能跨行（`| \` 或参数续行），heredoc 正文从
+        # **整条命令之后**开始——否则续行上的解释器/参数会被误当正文。
+        while cursor < n and clean_lines[cursor - 1].rstrip().endswith("\\"):
+            cursor += 1
         for m in openers:
             delim = m.group("delim")
             dash = bool(m.group("dash"))

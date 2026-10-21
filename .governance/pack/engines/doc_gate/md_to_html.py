@@ -31,6 +31,9 @@ if str(_ROOT) not in sys.path:
 
 import mistune  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
 
+from engines.doc_gate.config_resolve import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
+    resolve_project_config,
+)
 from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 后本地导入（sys.path 就绪）
     FORMAT_ID,
     id_grammar_errors,
@@ -40,11 +43,13 @@ from engines.doc_gate.html_doc_lib import (  # noqa: E402 —— path bootstrap 
 # 配置链与钩子同语义（DOC-023 F7）：中央 default-config.json 基线 +
 # 项目 doc-governance.json 的 html_doc 节键级覆写；项目定位用 git toplevel
 #（就近找 doc-governance.json），非 git 目录回退 md 所在目录。
+# I-147：项目配置选择唯一走 engines/doc_gate/config_resolve.py——每级
+# `config/doc-governance.json` 优先 → 根；双份并存发明确警告。
 def load_html_doc_config(hint: str | None = None) -> dict:
     """配置链（DOC-023 F7）：中央 default-config.json 基线 +
     项目 doc-governance.json 的 html_doc 节键级覆写。
     hint 起**逐级向上**探索（git 风格；hint 可为不存在的目录，纯词法 parents
-    仍可解析），每级先 doc-governance.json 再 config/ 下，至 .git 为止。"""
+    仍可解析），每级按统一优先级取配置（config/ 在前），至 .git 为止。"""
     import json
     merged = {"hot_dirs": ("docs/50_实施规划", "docs/30_产品定义"),
               "ratchet_diff_lines": 10, "enabled": True}
@@ -58,19 +63,17 @@ def load_html_doc_config(hint: str | None = None) -> dict:
     if not start.is_dir():
         start = start.parent
     for cur in [start, *start.parents]:
-        for rel in ("doc-governance.json", "config/doc-governance.json"):
-            cfgf = cur / rel
-            if not cfgf.is_file():
-                continue
+        cfgf = resolve_project_config(cur, consumer="md_to_html")
+        if cfgf is not None:
             try:
                 proj = (json.loads(cfgf.read_text(encoding="utf-8")
                                    ).get("html_doc") or {})
             except Exception:
                 print(f"  ⚠️ md_to_html: {cfgf} 解析失败，键级合并跳过"
                       f"（钩子侧会 degrade 留痕）", file=sys.stderr)
-                continue
-            merged.update({k: v for k, v in proj.items() if v is not None})
-            return merged
+            else:
+                merged.update({k: v for k, v in proj.items() if v is not None})
+                return merged
         if (cur / ".git").exists():
             break  # 到仓库根为止
     return merged
