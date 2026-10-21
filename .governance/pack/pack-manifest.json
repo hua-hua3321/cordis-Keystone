@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.108",
-  "created": "2026-10-21T16:08:33Z",
+  "pack_version": "0.2.109",
+  "created": "2026-10-21T21:57:34Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -183,8 +183,8 @@
     },
     {
       "path": "hooks/scripts/common/commit-msg-check.sh",
-      "sha256": "1b2c674ed73ce442cf34d4a340fbfa0933ce33f4ad051ea8c8397f16d7c45880",
-      "size": 1700
+      "sha256": "a2c8a1e7f7ec5d0297c25810e5b57ce34c993fa5c5e34cfea48d4f6f45413ece",
+      "size": 2173
     },
     {
       "path": "hooks/scripts/common/commit-msg-claims.sh",
@@ -308,18 +308,18 @@
     },
     {
       "path": "scripts/shared/doc-governance/README.md",
-      "sha256": "109731fb9fa8a5acb82f0145abbb1af29bf826a31b336a0c5ddd15b539df34f5",
-      "size": 15910
+      "sha256": "333bfe037a4d83bae614ba1df302523f1a1b39513abecea9313e9cf9aa0c7297",
+      "size": 16989
     },
     {
       "path": "scripts/shared/doc-governance/config.tier-full.json",
-      "sha256": "ba28a9c1e2b12bb2956af147b73e91c19b2fdb03777f0e8a7dae7391c6a2bf3a",
-      "size": 4882
+      "sha256": "2f27988c1681c9cb2b75fa78b46bd12390b5a897d4bf8267232bd60be56327fc",
+      "size": 4959
     },
     {
       "path": "scripts/shared/doc-governance/config.tier-light.json",
-      "sha256": "20c0399fa1d60af4eb156e35d409b5bcb16e87f283cd437ba0ea70dfcde32470",
-      "size": 4619
+      "sha256": "4454e48f64eeaabb0f0abc1c454b7a9f116c459d535d8f92d0c82de7314be3be",
+      "size": 4696
     },
     {
       "path": "scripts/shared/doc-governance/cron-daily.sh",
@@ -333,13 +333,13 @@
     },
     {
       "path": "scripts/shared/doc-governance/default-config.json",
-      "sha256": "8a50f07e505e45494c9f2714a36f6833ac7c9d6cfd8df9c1a1c65eec20b2317f",
-      "size": 5016
+      "sha256": "06d0eb80dbab0f09c4e42a80adfe47d0e6a23e447c5253e3829fe4c89ed1642b",
+      "size": 5693
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance.py",
-      "sha256": "0efdbd6daf874fcf78ca3e507b7ef72b557eff9da8d27f82e4f972517d777ea2",
-      "size": 191389
+      "sha256": "0aed2ebbe036e18e560bfa81022b703d0ddcd69d33fb3647e199e5fa81286fa9",
+      "size": 204758
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance_lib.py",
@@ -458,8 +458,8 @@
     },
     {
       "path": "engines/doc_gate/default-config.json",
-      "sha256": "8a50f07e505e45494c9f2714a36f6833ac7c9d6cfd8df9c1a1c65eec20b2317f",
-      "size": 5016
+      "sha256": "06d0eb80dbab0f09c4e42a80adfe47d0e6a23e447c5253e3829fe4c89ed1642b",
+      "size": 5693
     },
     {
       "path": "engines/doc_gate/doc_edit.py",
@@ -578,8 +578,8 @@
     },
     {
       "path": "engines/lib/write_surface.py",
-      "sha256": "6cdb49527e3e8f7875306fa38db8d88c820e30ff25e19db0703178d66bf37449",
-      "size": 43787
+      "sha256": "92fe3e713629dcb4b27867e87faaded81c8c6a5c82de5cf5d71468bd0aa8c039",
+      "size": 47648
     },
     {
       "path": "engines/ratchet/__init__.py",
@@ -722,6 +722,6 @@
       "size": 32212
     }
   ],
-  "content_fingerprint": "11b85304de028611ffae5c38882b2a0920bf52e1de2f90a78912e892e10df268",
-  "signature": "43c796dcbaa9c59751c3dd3b25983d1fc7bb81044f1b25b1a35bb309ae81bddd"
+  "content_fingerprint": "29cd4611cc4190e521b9a4233a6c87d4fb8520c27671b18decd04ef0f90d91ab",
+  "signature": "c97049cf9df09aab4d9a2c361280d5118972b1b5955ea4bd99d2f3546f29564a"
 }

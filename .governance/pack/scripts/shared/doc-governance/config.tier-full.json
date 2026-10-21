@@ -195,6 +195,10 @@
     "doc_placement": {
       "enabled": true,
       "severity": "ERROR"
+    },
+    "acceptance": {
+      "enabled": false,
+      "severity": "ERROR"
     }
   },
   "health": {

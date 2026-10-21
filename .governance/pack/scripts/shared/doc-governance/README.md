@@ -15,7 +15,7 @@ date: 2026-10-11
 ## 设计原则
 
 1. **配置驱动** — 项目特有规则（类型枚举、ID 格式、状态机）写在 JSON 配置里，不改脚本
-2. **模块化** — 26 个检查项各自独立，可在配置中启用/禁用
+2. **模块化** — 27 个检查项各自独立，可在配置中启用/禁用
 3. **零外部依赖** — 纯 Python stdlib，无需 pip install
 4. **多输出格式** — Human 可读 + JSON（Agent 友好）
 5. **跨项目** — 不包含任何项目特有逻辑
@@ -148,6 +148,7 @@ python3 scripts/doc-governance/doc_governance.py --project-dir . --config doc-go
 | TBD/TODO 标记 | TBD | OX/DEP | — | 未完成的占位标记 | ❌ |
 | 引用一致性 | REF | OX | 引用存在性 | 章节/任务编号引用是否有效 | ❌ |
 | **索引一致性** | IDX | envoytask | **主索引 / ADR-INDEX 一致** | README 索引行 ↔ frontmatter 版本/状态/覆盖/死链（`--fix` 以 frontmatter 为真源重写失配单元格） | ❌ |
+| **验收标准强制承载** | ACCEPT | R39 | — | proposal/plan/spec 类文档（frontmatter `type` ∈ proposal/plan/spec，或路径在 `docs/plans/` 下）必须含 `## 验收标准` 或 `## DoD` 节，否则 `ACCEPT-MISSING`；豁免 = 正文标记 `> R39 豁免：<非空理由>`（`--check acceptance` 显式跑、无视 enabled；缺省关——存量规划文档待分批补 DoD） | ❌ |
 | 旧术语检测 | TERM | SAC | 术语一致性 | 已重命名的旧术语引用 | ❌ |
 | **问题台账登记** | REG | video | 单一事实源 | `docs/ISSUES.md` 台账结构：🔴/🟡 区须含证据指针、✅ 区须含验证证据（R26） | ❌ |
 | **STATUS/ISSUES 一致性分工** | SIS | video | 单一事实源 | 状态面「还需要/阻塞」只放摘要+指针，禁表格化复制台账；计数一致与编号唯一（R27） | ❌ |
@@ -206,7 +207,7 @@ PLAN-HIER-DUP / PLAN-HIER-B5 / PLAN-HIER-MERGE / PLAN-HIER-MERGE-REF / PLAN-HIER
 - **frontmatter.id_field** — doc_id 取自哪个 frontmatter 字段（默认 `id`；项目标准用 `doc_id` 等别名时配置）
 - **index_sync.readme_name / columns / columns_overrides / id_cell_pattern / collective_pattern / exempt** — 索引一致性检查的索引表结构（默认列序 id/链接/状态/版本；**列序判定优先级 = columns_overrides（按路径后缀覆写）> 索引表头自动映射 > 全局 columns**；集合行如 `ADR-001~009` 链接目录即覆盖目录内全部文档；exempt 为导航式根索引/元文档豁免名单；行含文档链接但 id 词法不符 → `INDEX-ID-SUSPECT` WARNING，不再静默跳过；**列序按表逐张计算**（同文件多表各用自己的表头解析，图例/速查表不会被当作文档索引表）；`--auto-index` 只在「表头可直接映射四核心列」或 `columns_overrides` 显式指定的表插入，fenced code block 内的示例表不参与；`--fix` 写回单元格按本行实际解析列序，非全局 columns）
 - **index_sync.html_sources** — IDX 旁路结构化 html 的采集 glob（默认 `["docs/**/*.html"]`；`[]` = 显式关闭）。**须为项目内相对 glob 的字符串 list**：写成字符串或绝对 glob 会产 `INDEX-HTML-SOURCES` ERROR（fail-loud，不再静默关闭/裸崩）。
-- **index_sync.baseline_path** — 索引 baseline（默认 `.governance/baselines/doc-index-sync.json`）。`--record-baseline` 当次把已记录违例降级为 INFO（显式放宽本身 exit 0），同次新违例仍以 ERROR 阻断；`INDEX-BASELINE-SUPPRESSED`（INFO）/`INDEX-BASELINE-STALE`（WARNING）/`INDEX-BASELINE-HAND-EXPAND`（WARNING）/`INDEX-ROW-ADDED`（INFO）**不受 `checks.<name>.severity` 覆盖**。
+- **index_sync.baseline_path** — 索引 baseline（默认 `.governance/baselines/doc-index-sync.json`）。`--record-baseline` 当次把已记录违例降级为 INFO（显式放宽本身 exit 0），同次新违例仍以 ERROR 阻断；记录按 **check 面合并**：只替换本次运行的 check（`index_sync`/`doc_placement`）的条目，其它面条目原样保留，重复执行同一 record 幂等（entries/checks 不丢不变，`checks` 由合并后条目推导）；`INDEX-BASELINE-SUPPRESSED`（INFO）/`INDEX-BASELINE-STALE`（WARNING）/`INDEX-BASELINE-HAND-EXPAND`（WARNING）/`INDEX-ROW-ADDED`（INFO）**不受 `checks.<name>.severity` 覆盖**。
 - **镜像派生真源 = frontmatter `derived-readonly: true`**（P2-6）——带该键的文档（`.render.md` / 手工镜像）**不入 IDX 分母、不报 `INDEX-MISSING`/`INDEX-COUNT-MISMATCH`**；判定不再看文件名。存量旧镜像（`.render.md` 但没有 `derived-readonly: true`）会按普通文档入账并报 ERROR——迁移姿势：按 `check-html-doc`（`engines/doc_gate/md_to_html.py`）重新导出镜像，或补 `derived-readonly: true`。
 - **`_user_disabled`（install 翻转豁免）** — `checks.<name>._user_disabled: true`（check 级 boolean）表示「用户显式关闭，`hooks/install.sh --apply` / `sync_project_hooks.py --apply` 不得再翻回 true」；删掉该键或显式改 false 才恢复自动翻转语义。形态唯一（boolean，不是 list），无独立 CLI 写入方——手工在配置里加该键即可锁定。
 - **doc_governance.py 配置发现** — 不带 `--config` 时自动查找 `<项目>/config/doc-governance.json` → `<项目>/doc-governance.json`（与 check-html-doc 钩子同构），找不到才回退内置默认，报告头标明实际配置路径
@@ -216,4 +217,5 @@ PLAN-HIER-DUP / PLAN-HIER-B5 / PLAN-HIER-MERGE / PLAN-HIER-MERGE-REF / PLAN-HIER
 - **references.patterns** — 引用模式 {名称: 正则}
 - **terminology.old_terms** — 旧术语映射 {旧术语: 新术语}
 - **checks.issues_registry.path** — 问题台账相对路径（R26；默认 `docs/ISSUES.md`）
+- **acceptance.type_values / plan_dirs / required_sections / exempt_marker** — R39 机检（`acceptance` check）作用域与判据：`type_values`（默认 proposal/plan/spec）或 `plan_dirs`（默认 docs/plans）命中即受检；`required_sections`（默认 验收标准/DoD）任一标题命中即通过；`exempt_marker`（默认 `R39 豁免`）用于正文豁免标记 `> R39 豁免：<非空理由>`（空理由不豁免）
 - **checks.status_issues_division.status_path / issues_path** — 状态面与台账面文档相对路径（R27；默认 `docs/STATUS.md` / `docs/ISSUES.md`）；两份文档须成对，启用即承诺建立

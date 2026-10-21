@@ -936,6 +936,18 @@ def _collect_html_bypass_docs(project_dir: Path, config: dict,
     if not sources:
         return []
     skip = set(config.get("scan", {}).get("skip_prefixes", []))
+    # D-7/BL015：html 旁路必须尊重 `html_doc.exclude_dirs`（check-html-doc 的
+    # 显式排除面）——同一项目两套作用域会让「零治理目录」里的生成物仍被
+    # IDX 计/报，用户显式排除失效。
+    html_cfg = config.get("html_doc", {}) or {}
+    raw_exclude = html_cfg.get("exclude_dirs", [])
+    if raw_exclude is None:
+        raw_exclude = []
+    if not isinstance(raw_exclude, list):
+        _err(f"html_doc.exclude_dirs 须为字符串 list（当前 "
+             f"{type(raw_exclude).__name__}）——显式不排除请写 []")
+        raw_exclude = []
+    exclude_dirs = [str(x).strip().strip("/") for x in raw_exclude if str(x).strip()]
     candidates: list[Path] = []
     for pattern in sources:
         pat = str(pattern).strip()
@@ -962,6 +974,8 @@ def _collect_html_bypass_docs(project_dir: Path, config: dict,
                 continue
             if any(seg in _HARD_FLOOR_DIRS for seg in parts):
                 continue
+            if any(rel == ex or rel.startswith(ex + "/") for ex in exclude_dirs):
+                continue  # html_doc.exclude_dirs（零治理目录）：IDX 同口径排除
             candidates.append(f)
     # 与 scan_docs 同款 gitignore 过滤（R1 P2-1：gitignored 生成物不入分母）
     candidates = _gitignored_filter(project_dir, candidates)
@@ -976,6 +990,25 @@ def _collect_html_bypass_docs(project_dir: Path, config: dict,
                        status=str(meta.get("status", "unknown")), id_field="id")
         if str(meta.get("derived-readonly", "")).lower() in ("true", "1"):
             continue  # 镜像派生不入 IDX
+        out.append(doc)
+    return out
+
+
+def _docs_for_index(index: DocIndex, config: dict, project_dir: Path,
+                    errors: list[str] | None = None) -> list:
+    """IDX / PLC 共用的文档清单：md 全局索引 + html 旁路，按 rel_path 去重。
+
+    BL015 / D-6：PLC 曾只遍历 `index.docs` → structured-html 完全逃过
+    C1/C2/C6/C7（新格式漏报），而 `_collect_html_bypass_docs` docstring 却写
+    「IDX/PLC 专用」。现两检查共用本清单：同作用域（含 `html_doc.exclude_dirs`
+    与 hard-floor/gitignore 过滤链），rel_path 去重防止同文档双份 findings。
+    """
+    out = list(index.docs)
+    seen = {d.rel_path for d in out}
+    for doc in _collect_html_bypass_docs(project_dir, config, errors=errors):
+        if doc.rel_path in seen:
+            continue
+        seen.add(doc.rel_path)
         out.append(doc)
     return out
 
@@ -1084,6 +1117,11 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
     DOC-102 P1-2：先剥离 fenced code block（含 info string），围栏内的示例表
     不参与解析；列序**逐表**重算（同文件多表各用自己表头，图例表不再污染
     文档表解析）。
+    D-1（BL017）：**空行打断索引表**——表被空行切成两张后，空行之后的单行
+    pipe 行原被当新表「表头」静默吞掉（video 40_08 由已识别变 INDEX-MISSING）。
+    现若该行首格匹配 id 词法且有上一张表的列序，按**上一表数据行**兼容解析
+    （多行续行同样适用）；无法兼容但含本地文档链接时发 ID-SUSPECT WARNING，
+    绝不静默吞行（TK-0005 原则）。
     """
     id_re = re.compile(cfg.get("id_cell_pattern", r"^[A-Z][A-Z0-9]*-\d+$"))
     collective_re = re.compile(cfg.get("collective_pattern", r"^[A-Z][A-Z0-9]*-\d+~\d+$"))
@@ -1095,56 +1133,40 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
         return rows, suspects
     lines = text.split("\n")
     fenced = _fenced_lines(lines)
-    table: dict | None = None  # {"header": cells, "cols": cols|None}
-    for i, line in enumerate(lines, 1):
-        if (i - 1) in fenced:
-            table = None
-            continue
-        s = line.strip()
-        if not s.startswith("|"):
-            table = None
-            continue
-        cells = [c.strip() for c in s.strip("|").split("|")]
-        is_sep = bool(cells[0]) and set(cells[0]) <= {"-", ":", " "}
-        if table is None:
-            if is_sep:
-                continue
-            table = {"header": cells, "cols": None}
-            continue
-        if table["cols"] is None:
-            if is_sep:
-                table["cols"] = _columns_for(readme, cfg, table["header"])
-                continue
-            # 无分隔行的表：上一行当表头，当前行起算数据
-            table["cols"] = _columns_for(readme, cfg, table["header"])
-        cols = table["cols"]
-        if is_sep:
-            continue
+    table: dict | None = None  # {"header": cells, "cols": cols|None, "start_line": n}
+    prev_cols: dict | None = None  # 最近一张已解析出列序的表（D-1 续行依据）
+
+    def _is_id_cell(cell: str) -> bool:
+        return bool(id_re.match(cell) or collective_re.match(cell))
+
+    def _local_links(cells: list[str]) -> list:
+        # P1-2（复审）：只认本地 .md/.html 相对链接——外链/锚点属导航行
+        ok_sfx = (".md", ".markdown", ".html")
+        return [
+            m for m in MD_LINK_RE.finditer("".join(cells))
+            if (t := m.group(2))
+            and not t.startswith(("#", "http://", "https://"))
+            and t.split("#")[0].rstrip("/").lower().endswith(ok_sfx)
+        ]
+
+    def _emit(line_no: int, cells: list[str], cols: dict) -> None:
         if len(cells) <= max(cols.values()):
-            continue
+            return
         id_cell = cells[cols["doc_id"]]
-        if not (id_re.match(id_cell) or collective_re.match(id_cell)):
-            # P1-2（复审）：只认本地 .md/.html 相对链接——外链/锚点属导航行
-            _ok_sfx = (".md", ".markdown", ".html")
-            local_links = [
-                m for m in MD_LINK_RE.finditer("".join(cells))
-                if (t := m.group(2))
-                and not t.startswith(("#", "http://", "https://"))
-                and t.split("#")[0].rstrip("/").lower().endswith(_ok_sfx)
-            ]
-            if local_links:
+        if not _is_id_cell(id_cell):
+            if _local_links(cells):
                 suspects.append({
-                    "readme": readme, "line_no": i, "id_cell": id_cell,
+                    "readme": readme, "line_no": line_no, "id_cell": id_cell,
                     "cells": cells,
                 })
-            continue  # 纯导航行（无链接）仍按非文档行跳过
+            return  # 纯导航行（无链接）仍按非文档行跳过
         link_m = MD_LINK_RE.search(cells[cols["link"]]) if cells[cols["link"]] else None
         title_cell = ""
         if "title" in cols and cols["title"] < len(cells):
             title_cell = cells[cols["title"]]
         rows.append({
             "readme": readme,
-            "line_no": i,
+            "line_no": line_no,
             "doc_id": id_cell,
             "is_collective": bool(collective_re.match(id_cell)),
             "link": link_m.group(2) if link_m else "",
@@ -1154,6 +1176,59 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
             "cells": cells,
             "cols": dict(cols),  # O-1（复审）：--fix 写回必须用本行实际列序，不得回全局 columns
         })
+
+    def _close_table() -> None:
+        """收表：记住列序；D-1 兼容「空行后单行 pipe 行」为上一表数据行。"""
+        nonlocal table, prev_cols
+        if table is None:
+            return
+        if table["cols"] is not None:
+            prev_cols = dict(table["cols"])
+        else:
+            hdr = table["header"]
+            cols = prev_cols
+            if (cols is not None and len(hdr) > max(cols.values())
+                    and _is_id_cell(hdr[cols["doc_id"]])):
+                _emit(table["start_line"], hdr, cols)  # 兼容：上一表数据行
+            elif _local_links(hdr):
+                suspects.append({
+                    "readme": readme, "line_no": table["start_line"],
+                    "id_cell": hdr[0] if hdr else "", "cells": hdr,
+                })
+        table = None
+
+    for i, line in enumerate(lines, 1):
+        if (i - 1) in fenced:
+            _close_table()
+            continue
+        s = line.strip()
+        if not s.startswith("|"):
+            _close_table()
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        is_sep = bool(cells[0]) and set(cells[0]) <= {"-", ":", " "}
+        if table is None:
+            if is_sep:
+                continue
+            table = {"header": cells, "cols": None, "start_line": i}
+            continue
+        if table["cols"] is None:
+            if is_sep:
+                table["cols"] = _columns_for(readme, cfg, table["header"])
+                continue
+            # 无分隔行：D-1 续行（「表头」本身是上一表的数据行）或普通无分隔表
+            if (prev_cols is not None
+                    and len(table["header"]) > max(prev_cols.values())
+                    and _is_id_cell(table["header"][prev_cols["doc_id"]])):
+                table["cols"] = dict(prev_cols)
+                _emit(table["start_line"], table["header"], prev_cols)
+            else:
+                table["cols"] = _columns_for(readme, cfg, table["header"])
+        cols = table["cols"]
+        if is_sep:
+            continue
+        _emit(i, cells, cols)
+    _close_table()
     return rows, suspects
 
 
@@ -1227,18 +1302,6 @@ def _locked_write(project_dir: Path, name: str, fn):
     return out[0]
 
 
-def _last_pipe_insert_point(lines: list[str]) -> int | None:
-    """围栏外最后一条 pipe 行之后（0-based 插入点）；无则 None。"""
-    fenced = _fenced_lines(lines)
-    out = None
-    for i, ln in enumerate(lines):
-        if i in fenced:
-            continue
-        if ln.strip().startswith("|"):
-            out = i + 1
-    return out
-
-
 def _insert_index_row(project_dir: Path, readme: Path, cfg: dict, doc,
                       fallback_rows: list[dict]) -> tuple[dict | None, Finding | None]:
     """auto-index：向选中表插入一行（读-改-写全程持项目写盘锁）。
@@ -1266,12 +1329,15 @@ def _insert_index_row(project_dir: Path, readme: Path, cfg: dict, doc,
             insert_at = fallback_rows[-1]["line_no"]  # 1-based 行号 = 其后的插入点
             cols = dict(fallback_rows[-1]["cols"])
         else:
-            # 无文档表：退化为围栏外最后一条 pipe 行之后（旧行为兜底）
-            cols = dict(cfg.get("columns",
-                                 {"doc_id": 0, "link": 1, "status": 2, "version": 3}))
-            insert_at = _last_pipe_insert_point(raw_lines)
-            if insert_at is None:
-                insert_at = len(raw_lines)
+            # D-3（BL017）：没有任何可识别文档索引表 → fail-closed，不写盘。
+            # 旧行为退化为「围栏外最后一条 pipe 行之后 / EOF」追加裸行——只有
+            # 围栏示例表时写出的行无表头归属，仍报 INDEX-MISSING（无意义写盘）。
+            return None, Finding(
+                level="ERROR", code="INDEX-WRITE-FAILED",
+                doc_rel=doc.rel_path, line=1,
+                message=("auto-index 找不到可插入的文档索引表"
+                         "（fail-closed，未写盘）——请先建表头 "
+                         "`| doc_id | 文档 | 状态 | 版本 |` 或配置 columns_overrides"))
         _inside, open_after = _fence_scan(raw_lines)
         if _insert_point_in_fence(insert_at, open_after):
             return None, Finding(
@@ -1330,6 +1396,131 @@ def _write_index_baseline(path: Path, data: dict) -> None:
     _atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
+def _baseline_entry_check(code: str) -> Optional[str]:
+    """entry/code → 所属 check 名（baseline checks 白名单内）；非基线码 → None。"""
+    if code.startswith("INDEX-"):
+        return "index_sync"
+    if code.startswith("PLACEMENT-"):
+        return "doc_placement"
+    return None
+
+
+def _record_baseline(findings: list[Finding], config: dict,
+                     project_dir: Path,
+                     checks: Optional[set[str]] = None) -> list[Finding]:
+    """把 findings 中 ERROR/WARNING 的 INDEX-/PLACEMENT- 码写入 baseline（唯一入口）。
+
+    D-4（BL017）：record 从 `check_index_sync` 内联提取为**公共步骤**——
+    `--check doc_placement --record-baseline` 也能落盘；旧实现 record 逻辑只
+    在 IDX 入口，PLC-only 组合下「静默不生效」（记录与 check 组合不一致即
+    无效）。
+
+    P1-B（D2 二轮）：record 必须**幂等且不串面**——
+      ① 调用方传入的 findings 必须是**未被旧 baseline 抑制的原始 findings**
+         （record 模式由 `_record_top_level`/`_record_merge` 关闭抑制）；
+      ② 读入既有 baseline，只替换 `checks`（本次运行的 check 面）的条目，
+         其它 check 的条目原样保留（PLC-only record 不得抹掉 IDX 条目）；
+      ③ 按 (code, doc_rel, fingerprint) 去重合并；
+      ④ 写盘的 `checks` 由**合并后条目**推导（不再硬编码回落 index_sync）。
+    `checks=None` 时从 findings 反推本次面（仅向后兼容直接调用；CLI/IDX 入口
+    显式传入，clean run 才能正确收缩本面旧条目）。
+    当次被吸收的违例降级为 INFO——record 是显式放宽，当次不得因「被自己
+    吸收的旧账」exit 1（P1-4）。
+    """
+    cfg = config.get("index_sync", {})
+    path = project_dir / cfg.get("baseline_path", ".governance/baselines/doc-index-sync.json")
+
+    run_checks: set[str] = set()
+    if checks is not None:
+        run_checks = {c for c in checks if c in _BASELINE_KNOWN_CHECKS}
+    else:
+        for f in findings:
+            if f.level in ("ERROR", "WARNING"):
+                _c = _baseline_entry_check(f.code)
+                if _c:
+                    run_checks.add(_c)
+
+    # 既有 baseline：损坏/非法 checks 由 loader fail-loud（与读取侧同口径）
+    existing = _load_index_baseline(config, project_dir)
+    entries: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def _add_entry(code: object, doc_rel: object, fp: object) -> None:
+        key = (str(code), str(doc_rel), str(fp))
+        if key in seen:
+            return
+        seen.add(key)
+        entries.append({"code": str(code), "doc_rel": str(doc_rel),
+                        "fingerprint": str(fp)})
+
+    for e in existing.get("entries", []):
+        if not isinstance(e, dict):
+            continue
+        if _baseline_entry_check(str(e.get("code", ""))) in run_checks:
+            continue  # 本次运行面 → 用本次原始 findings 重录，旧条目丢弃
+        _add_entry(e.get("code", ""), e.get("doc_rel", ""), e.get("fingerprint", ""))
+
+    entry_fps: set[str] = set()
+    for f in findings:
+        if f.level not in ("ERROR", "WARNING"):
+            continue
+        if f.code in _BASELINE_NON_ABSORBABLE:
+            continue  # 配置错误/写盘失败不入 baseline
+        if _baseline_entry_check(f.code) is None:
+            continue
+        fp = _norm_finding_fingerprint(f)
+        entry_fps.add(fp)
+        _add_entry(f.code, f.doc_rel, fp)
+
+    checks_present = {_baseline_entry_check(e["code"]) for e in entries}
+    checks_present.discard(None)
+    data = {"schema": BASELINE_SCHEMA,
+            "checks": sorted(checks_present),
+            "recorded_with": "record-baseline",
+            "entries": entries}
+    try:
+        wrote = _locked_write(
+            project_dir, "doc-index-sync-baseline",
+            lambda p=path, d=data: _write_index_baseline(p, d))
+    except OSError as e:
+        findings.append(Finding(
+            level="ERROR", code="INDEX-WRITE-FAILED",
+            doc_rel=path.relative_to(project_dir).as_posix(), line=1,
+            message=f"baseline 写盘失败: {e}",
+        ))
+        return findings
+    if wrote is _LOCK_BUSY:
+        findings.append(Finding(
+            level="ERROR", code="INDEX-WRITE-FAILED",
+            doc_rel=path.relative_to(project_dir).as_posix(), line=1,
+            message="baseline 写盘未取得项目锁（并发写者持锁）——请重试",
+        ))
+        return findings
+    # P1-4：本次记录已吸收的违规降级为 INFO（record 是显式放宽，当次不得
+    # 因「被自己吸收的旧账」exit 1；未被吸收/非 INDEX/PLACEMENT 码照旧）。
+    absorbed: list[Finding] = []
+    for f in findings:
+        if (f.level in ("ERROR", "WARNING")
+                and (f.code.startswith("INDEX-") or f.code.startswith("PLACEMENT-"))
+                and _norm_finding_fingerprint(f) in entry_fps):
+            absorbed.append(Finding(
+                level="INFO", code="INDEX-BASELINE-SUPPRESSED",
+                doc_rel=f.doc_rel, line=f.line,
+                message=f"本次记录吸收：{f.code} {f.message[:80]}",
+                auto_fixable=False,
+            ))
+        else:
+            absorbed.append(f)
+    findings = absorbed
+    findings.append(Finding(
+        level="INFO", code="INDEX-FIXED",
+        doc_rel=path.relative_to(project_dir).as_posix(), line=1,
+        message=f"baseline 已记录 {len(entries)} 条 → {path.name}",
+        auto_fixable=True,
+    ))
+    return findings
+
+
 def check_index_sync(index: DocIndex, config: dict,
                      fix: bool = False, project_dir: Optional[Path] = None) -> list[Finding]:
     """README 索引 ↔ frontmatter 一致性（R10 主索引维度，DOC-102 批A 扩展）。
@@ -1367,11 +1558,9 @@ def check_index_sync(index: DocIndex, config: dict,
     findings: list[Finding] = []
     readme_rows: dict[Path, list[dict]] = {}
     index_suspects: list[dict] = []
-    # 采集面：全局 md docs + IDX 旁路 html（不扩 DocIndex）
-    docs_for_index = list(index.docs)
+    # 采集面：全局 md docs + IDX 旁路 html（不扩 DocIndex）；BL015：与 PLC 共用
     html_errors: list[str] = []
-    html_bypass = _collect_html_bypass_docs(project_dir, config, errors=html_errors)
-    docs_for_index.extend(html_bypass)
+    docs_for_index = _docs_for_index(index, config, project_dir, errors=html_errors)
     # P2-10：配置错误（非 list / 绝对 glob）→ 可读 ERROR，不静默关、不裸崩
     for _msg in html_errors:
         findings.append(Finding(
@@ -1657,98 +1846,24 @@ def check_index_sync(index: DocIndex, config: dict,
                     message="--fix 未取得项目写盘锁（并发写者持锁）——请重试",
                 ))
 
-    # baseline（批A-6 / 批B 扩 PLC）
+    # baseline（批A-6 / 批B 扩 PLC；D-4：record 公共入口）
     if record_baseline and project_dir:
         # 批B：record 时并入 PLC findings（checks 扩含 doc_placement）。
         # 同一 run 若同时跑了 doc_placement（--check index_sync --check
-        # doc_placement）会并出重复 findings——按指纹去重（P1-4）。
+        # doc_placement）会并出重复 findings——`_record_baseline` 按指纹去重。
         merged = list(findings)
+        record_checks = {"index_sync"}
         if config["checks"].get("doc_placement", {}).get("enabled", False):
             # `_record_merge`：本次仅为「并入记录」调用 PLC——抑制/吸收统一由
-            # 本函数在 baseline 落盘后做，避免内部调用套用旧 baseline 漏记。
+            # 公共 entry 在 baseline 落盘后做，避免内部调用套用旧 baseline 漏记。
             merge_cfg = dict(config)
             merge_cfg["_record_merge"] = True
             merged += list(check_placement(index, merge_cfg, project_dir))
-        findings = []
-        _seen_fp: set[tuple[str, str]] = set()
-        for f in merged:
-            key = (f.code, _norm_finding_fingerprint(f))
-            if key in _seen_fp:
-                continue
-            _seen_fp.add(key)
-            findings.append(f)
-        path = project_dir / cfg.get("baseline_path", ".governance/baselines/doc-index-sync.json")
-        entries = []
-        checks_present = set()
-        entry_fps: set[str] = set()
-        for f in findings:
-            if f.level not in ("ERROR", "WARNING"):
-                continue
-            code = f.code
-            if code in _BASELINE_NON_ABSORBABLE:
-                continue  # 配置错误/写盘失败不入 baseline
-            if code.startswith("INDEX-"):
-                checks_present.add("index_sync")
-            elif code.startswith("PLACEMENT-"):
-                checks_present.add("doc_placement")
-            else:
-                continue
-            fp = _norm_finding_fingerprint(f)
-            if fp in entry_fps:
-                continue
-            entry_fps.add(fp)
-            entries.append({
-                "code": code,
-                "doc_rel": f.doc_rel,
-                "fingerprint": fp,
-            })
-        if not checks_present:
-            checks_present.add("index_sync")
-        data = {"schema": BASELINE_SCHEMA,
-                "checks": sorted(checks_present),
-                "recorded_with": "record-baseline",
-                "entries": entries}
-        try:
-            wrote = _locked_write(
-                project_dir, "doc-index-sync-baseline",
-                lambda p=path, d=data: _write_index_baseline(p, d))
-        except OSError as e:
-            findings.append(Finding(
-                level="ERROR", code="INDEX-WRITE-FAILED",
-                doc_rel=path.relative_to(project_dir).as_posix(), line=1,
-                message=f"baseline 写盘失败: {e}",
-            ))
-            return findings
-        if wrote is _LOCK_BUSY:
-            findings.append(Finding(
-                level="ERROR", code="INDEX-WRITE-FAILED",
-                doc_rel=path.relative_to(project_dir).as_posix(), line=1,
-                message="baseline 写盘未取得项目锁（并发写者持锁）——请重试",
-            ))
-            return findings
-        # P1-4：本次记录已吸收的违规降级为 INFO（record 是显式放宽，当次不得
-        # 因「被自己吸收的旧账」exit 1；未被吸收/非 INDEX/PLACEMENT 码照旧）。
-        absorbed: list[Finding] = []
-        for f in findings:
-            if (f.level in ("ERROR", "WARNING")
-                    and (f.code.startswith("INDEX-") or f.code.startswith("PLACEMENT-"))
-                    and _norm_finding_fingerprint(f) in entry_fps):
-                absorbed.append(Finding(
-                    level="INFO", code="INDEX-BASELINE-SUPPRESSED",
-                    doc_rel=f.doc_rel, line=f.line,
-                    message=f"本次记录吸收：{f.code} {f.message[:80]}",
-                    auto_fixable=False,
-                ))
-            else:
-                absorbed.append(f)
-        findings = absorbed
-        findings.append(Finding(
-            level="INFO", code="INDEX-FIXED",
-            doc_rel=path.relative_to(project_dir).as_posix(), line=1,
-            message=f"baseline 已记录 {len(entries)} 条 → {path.name}",
-            auto_fixable=True,
-        ))
-        return findings
+            record_checks.add("doc_placement")
+        # P1-B：显式声明本次记录的 check 面——只替换这两面，其它面条目保留
+        return _record_baseline(merged, config, project_dir,
+                                checks=record_checks)
+
     elif not auto_index and not fix:
         # baseline 缺省为空；损坏由 _load_index_baseline fail-loud（SystemExit）
         baseline = _load_index_baseline(config, project_dir)
@@ -1773,7 +1888,10 @@ def _banner_phrase_anchored(text: str, phrase: str) -> bool:
     接受形态（对 blockquote/标题行内容）：
       ① 去掉引用/强调/emoji 等前缀后**以短语开头**：`> 已废弃：见 xxx`；
       ② 短标签前缀 + 冒号：`状态：已废弃`、`> **状态：已废弃**`；
-      ③ 本文档主语直属：`本文档已废弃`、`本文件不再维护`。
+      ③ 文档主语直属：`本文档已废弃`、`本文件不再维护`。
+        D-5（BL017）主语族扩含 **本方案/本设计/本稿/本计划/本规范**——
+        `> 本方案已废弃，不再维护` 是真实退役横幅形态，旧锚定表只认
+        本文档/本文件/此文档/此文件/该文档 → 漏报（C2 false negative）。
     排除「正文提及」：`删除已废弃的 x402 通道`、`本文取代已废弃的 X 范式`、
     `修订「已废弃」的假原因` 等——短语在句中/作定语，不是宣告。
     """
@@ -1788,7 +1906,8 @@ def _banner_phrase_anchored(text: str, phrase: str) -> bool:
     if m and s[m.end():].lstrip().startswith(phrase):
         return True
     return bool(re.search(
-        r"(本文档?|本文件|此文档|此文件|该文档)\s*(已\s*)?" + re.escape(phrase), s))
+        r"(本文档?|本文件|此文档|此文件|该文档|本方案|本设计|本稿|本计划|本规范)"
+        r"\s*(已\s*)?" + re.escape(phrase), s))
 
 
 def _retired_banner_hit(text: str, frontmatter: dict, fm_end: int,
@@ -1891,7 +2010,10 @@ def check_placement(index: DocIndex, config: dict, project_dir: Path) -> list[Fi
             body_cache[key] = text
         return body_cache[key]
 
-    for doc in index.docs:
+    # BL015 / D-6：PLC 与 IDX 共用文档清单（md + html 旁路，rel_path 去重）——
+    # structured-html 不再逃过 C1/C2/C6/C7；html 的 doc-meta 已由旁路解析为
+    # frontmatter 等价 dict（status/id 可用），正文由 doc.path 读原文判定。
+    for doc in _docs_for_index(index, config, project_dir):
         if doc.path.name in ("README.md", "INDEX.md"):
             continue
         if doc.path.name.endswith(".render.md"):
@@ -1995,7 +2117,11 @@ def check_placement(index: DocIndex, config: dict, project_dir: Path) -> list[Fi
                     fix_hint="改为仓内相对链接",
                 ))
     # baseline suppress（与 IDX 共读；record 由 check_index_sync --record-baseline 入口）
-    if not bool(config.get("_record_merge", False)):
+    # P1-B：record 运行面必须拿**原始** findings 落盘——`_record_top_level`
+    # （CLI 顶层将记录）与 `_record_merge`（IDX 入口并入 PLC 记录）两种 record
+    # 模式都跳过抑制，否则旧 baseline 会把 findings 先吸收成 INFO，重录即自蚀。
+    if not bool(config.get("_record_merge", False)) \
+            and not bool(config.get("_record_top_level", False)):
         # record 模式下 index_sync 已把 PLC 条目写入 baseline（ALL_CHECKS 顺序在
         # 前）——本 check 独立跑时套用刚落盘的 baseline 吸收自身 findings，
         # 否则同一 run 里已记录的 PLC 违例会以原 ERROR 重复出现（P1-4）。
@@ -2051,6 +2177,83 @@ def check_terminology(index: DocIndex, config: dict) -> list[Finding]:
                         ))
                         break
 
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# R39 机器判据（BL022）：验收标准强制承载（ACCEPT）
+# ═══════════════════════════════════════════════════════════
+
+_ACCEPT_DEFAULT_TYPES = ("proposal", "plan", "spec")
+_ACCEPT_DEFAULT_DIRS = ("docs/plans",)
+_ACCEPT_DEFAULT_SECTIONS = ("验收标准", "DoD")
+_ACCEPT_DEFAULT_MARKER = "R39 豁免"
+
+
+def check_acceptance(index: DocIndex, config: dict) -> list[Finding]:
+    """R39 机器判据：proposal/plan/spec 类文档必须带可判定的验收标准节。
+
+    作用域（仅三类文档，避免把 reference/report 卷进来）：
+      ① frontmatter `type` ∈ `acceptance.type_values`（默认 proposal/plan/spec）；
+      ② 或路径位于 `acceptance.plan_dirs`（默认 `docs/plans`）之下。
+    通过判据：正文含 `## 验收标准`（或 `## DoD`）节——标题层级 1-6 均可，
+    标题文本以所需节名开头（容忍「验收标准（可判定）」这类后缀）。
+    豁免：**正文标记** `> R39 豁免：<非空理由>`（机检只认 blockquote + 非空
+    理由；空理由 = 无理由豁免，仍报 ERROR）。
+      —— 与 R39 规则正文的偏离：规则写「frontmatter `acceptance: none` +
+      理由」，但 `validate_frontmatter` 不接受 docs 未知字段 `acceptance`
+      （不得改 SCHEMA/规则正文，T3），故豁免形态改为正文标记；偏离已写入
+      `governance/inbox/evidence/TK-doc102-residual-D2-2026-10-22.md`。
+    """
+    if not config["checks"].get("acceptance", {}).get("enabled", False):
+        return []
+    acfg = config.get("acceptance", {}) or {}
+    type_values = {str(t).strip().lower()
+                   for t in acfg.get("type_values", _ACCEPT_DEFAULT_TYPES)}
+    plan_dirs = [str(d).strip().strip("/") for d in
+                 acfg.get("plan_dirs", _ACCEPT_DEFAULT_DIRS) if str(d).strip()]
+    sections = [str(s).strip() for s in
+                acfg.get("required_sections", _ACCEPT_DEFAULT_SECTIONS)
+                if str(s).strip()]
+    marker = str(acfg.get("exempt_marker", _ACCEPT_DEFAULT_MARKER)).strip()
+    marker_re = re.compile(
+        r"^\s*>\s*" + re.escape(marker) + r"\s*[:：]\s*(\S.*)$")
+    heading_re = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+
+    findings: list[Finding] = []
+    for doc in index.docs:
+        doc_type = str(doc.frontmatter.get("type", "")).strip().lower()
+        in_scope = doc_type in type_values or any(
+            doc.rel_path == d or doc.rel_path.startswith(d + "/")
+            for d in plan_dirs)
+        if not in_scope:
+            continue
+        lines = doc.raw.split("\n")
+        fenced = _fenced_lines(lines)
+        has_section = False
+        exempt_reason = ""
+        for i, line in enumerate(lines):
+            if i < (doc.fm_end or 0) or i in fenced:
+                continue
+            m = marker_re.match(line)
+            if m and m.group(1).strip():
+                exempt_reason = m.group(1).strip()
+                continue
+            hm = heading_re.match(line.strip())
+            if hm and any(hm.group(1).strip().startswith(s) for s in sections):
+                has_section = True
+        if has_section or exempt_reason:
+            continue
+        findings.append(Finding(
+            level="ERROR", code="ACCEPT-MISSING",
+            doc_rel=doc.rel_path, line=1,
+            message=(f"R39：规划/规格类文档缺少可判定验收标准节"
+                     f"（需 `## 验收标准` 或 `## DoD`；当前 type="
+                     f"{doc_type or '未声明'}）"),
+            fix_hint=("补 `## 验收标准` 节（每条含可实跑命令/阈值/边界样本），"
+                      f"或写正文豁免标记 `> {marker}：<非空理由>`"),
+            auto_fixable=False,
+        ))
     return findings
 
 
@@ -3640,6 +3843,7 @@ ALL_CHECKS: list[tuple[str, str, Any]] = [
     ("references", "REF", check_references),
     ("index_sync", "IDX", check_index_sync),
     ("doc_placement", "PLC", check_placement),
+    ("acceptance", "ACCEPT", check_acceptance),
     ("terminology", "TERM", check_terminology),
     ("issues_registry", "REG", check_issues_registry),
     ("status_issues_division", "SIS", check_status_issues_division),
@@ -3661,6 +3865,7 @@ CHECK_SIGNATURES: dict[str, str] = {
     "references": "fix_kw",
     "index_sync": "fix_kw",
     "doc_placement": "project",
+    "acceptance": "plain",
     "links": "project",
     "anchors": "project",
     "issues_registry": "project",
@@ -3858,7 +4063,15 @@ def print_json_report(findings: list[Finding], report: dict):
 
 
 def findings_to_annotations(findings: list[Finding]) -> list[dict]:
-    """DOC-102：v1 报告 → ANNOTATION_FIELDS 形态转换腿（新命令 --to-annotation）。"""
+    """DOC-102：v1 报告 → ANNOTATION_FIELDS 形态转换腿（新命令 --to-annotation）。
+
+    P2-9/D-9（BL019）：`engines` 包不能靠 `parse_frontmatter` 的副作用注入
+    sys.path——空扫描项目（0 文档）不经过该副作用，旧实现直接
+    `ModuleNotFoundError: engines`。此处按 `_apply_contract` 同款自注入仓根。
+    """
+    _root = str(Path(__file__).resolve().parents[3])
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
     from engines.lib.gate_contract import ANNOTATION_FIELDS  # noqa: F401 — 契约对齐校验
     sev_map = {"ERROR": "error", "WARNING": "warn", "INFO": "info"}
     out = []
@@ -3912,6 +4125,13 @@ def main() -> int:
                         help="只运行指定检查（可重复；无视配置 enabled 开关）")
     args = parser.parse_args()
 
+    # D-9（BL019）：--to-annotation 是 JSON 载荷改写腿——无 --json 时旧实现
+    # 静默退回 human 报告并 exit 0（机器读通道「看起来成功」实则无效）。
+    if args.to_annotation and not args.json:
+        print("❌ --to-annotation 必须与 --json 同用（否则 annotation 载荷不会被输出）",
+              file=sys.stderr)
+        return 2
+
     project_dir = Path(args.project_dir).resolve()
     if not project_dir.is_dir():
         print(f"❌ 路径不存在: {project_dir}", file=sys.stderr)
@@ -3961,9 +4181,29 @@ def main() -> int:
 
     # 运行检查（--check 显式指定时只跑这些，无视 enabled 开关）
     only_checks = set(args.check) if args.check else None
+    # D-4（BL017）：record 公共入口——`check_index_sync` 未参与本次运行（未选
+    # 或未启用）时由 CLI 顶层承担记录，否则 `--check doc_placement
+    # --record-baseline` 组合「静默不落盘」（旧实现 record 只在 IDX 入口）。
+    index_sync_ran = (
+        ("index_sync" in only_checks) if only_checks is not None
+        else bool(config["checks"].get("index_sync", {}).get("enabled", False)))
+    # P1-B：顶层记录必须先关闭 check 内 baseline 抑制——否则拿到的是被旧
+    # baseline 吸收后的 INFO，重录即把自身条目清零（自蚀）。
+    if args.record_baseline and not index_sync_ran:
+        config["_record_top_level"] = True
     _sub_timings: list = []
     findings = run_checks(index, config, fix=args.fix, project_dir=project_dir,
                           only_checks=only_checks, timings=_sub_timings)
+    if args.record_baseline and not index_sync_ran:
+        # 本次实际运行的 check 面（决定只替换哪些面的条目）
+        if only_checks is not None:
+            record_checks = set(only_checks) & set(_BASELINE_KNOWN_CHECKS)
+        else:
+            record_checks = {
+                c for c in _BASELINE_KNOWN_CHECKS
+                if bool(config["checks"].get(c, {}).get("enabled", False))}
+        findings = _record_baseline(findings, config, project_dir,
+                                    checks=record_checks)
     if os.environ.get("DOCGOV_TIMINGS") == "1":
         # 不落文件：带标记打到 stderr，verify 侧解析（避免新增写盘站点）
         print("@@DOCGOV_TIMINGS@@" + json.dumps(_sub_timings, ensure_ascii=False),

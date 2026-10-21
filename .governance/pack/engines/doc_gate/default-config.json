@@ -172,6 +172,11 @@
       "severity": "ERROR",
       "_comment": "DOC-102 批B：归类机检 PLC（C1/C2/C5/C6/C7；C3/C4 归 check-html-doc）"
     },
+    "acceptance": {
+      "enabled": false,
+      "severity": "ERROR",
+      "_comment": "BL022/R39：proposal/plan/spec 类文档必须带可判定验收标准节（`## 验收标准` 或 `## DoD`）；正文 `> R39 豁免：<非空理由>` 可豁免。缺省关（存量规划文档待分批补 DoD；`--check acceptance` 显式跑）"
+    },
     "issues_registry": {
       "enabled": false,
       "severity": "WARNING",
@@ -221,15 +226,30 @@
     "id_cell_pattern": "^[A-Z][A-Z0-9]*-\\d+$",
     "collective_pattern": "^[A-Z][A-Z0-9]*-\\d+~\\d+$",
     "exempt": [],
-    "html_sources": ["docs/**/*.html"],
+    "html_sources": [
+      "docs/**/*.html"
+    ],
     "baseline_path": ".governance/baselines/doc-index-sync.json"
   },
   "doc_placement": {
-    "archive_dirs": ["90_归档", "archive"],
-    "retired_banner_patterns": ["不再作为当前产品方向入口", "已废弃", "不再维护"],
+    "archive_dirs": [
+      "90_归档",
+      "archive"
+    ],
+    "retired_banner_patterns": [
+      "不再作为当前产品方向入口",
+      "已废弃",
+      "不再维护"
+    ],
     "domain_rules": {},
-    "file_uri_patterns": ["file:///", "file://[A-Za-z]:"],
-    "absolute_path_patterns": ["/Users/[^/\\s]+/", "/home/[^/\\s]+/"]
+    "file_uri_patterns": [
+      "file:///",
+      "file://[A-Za-z]:"
+    ],
+    "absolute_path_patterns": [
+      "/Users/[^/\\s]+/",
+      "/home/[^/\\s]+/"
+    ]
   },
   "html_doc": {
     "enabled": true,
@@ -238,5 +258,20 @@
       "docs/30_产品定义"
     ],
     "ratchet_diff_lines": 10
+  },
+  "acceptance": {
+    "type_values": [
+      "proposal",
+      "plan",
+      "spec"
+    ],
+    "plan_dirs": [
+      "docs/plans"
+    ],
+    "required_sections": [
+      "验收标准",
+      "DoD"
+    ],
+    "exempt_marker": "R39 豁免"
   }
 }

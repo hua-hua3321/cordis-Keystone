@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.108",
-  "installed_at": "2026-10-21T16:08:33Z",
+  "pack_version": "0.2.109",
+  "installed_at": "2026-10-21T21:57:34Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -41,7 +41,7 @@
     "hooks/scripts/common/check-sync-warn.sh": "be2aaf57ac2253a1a7bda08b4a29ef83641f0b1aee86ebc14075a63228601127",
     "hooks/scripts/common/check-template-generality.sh": "55a7c86223789b487286916d1e3792ba87b255524d52bb83d224bda0e72ec06f",
     "hooks/scripts/common/check-test-host-audit.sh": "b9b66cf7af76789a7be293f145157a4583e48542ad90c7c812bfd43174911ac0",
-    "hooks/scripts/common/commit-msg-check.sh": "1b2c674ed73ce442cf34d4a340fbfa0933ce33f4ad051ea8c8397f16d7c45880",
+    "hooks/scripts/common/commit-msg-check.sh": "a2c8a1e7f7ec5d0297c25810e5b57ce34c993fa5c5e34cfea48d4f6f45413ece",
     "hooks/scripts/common/commit-msg-claims.sh": "cb24bd98c122d776d0814299df962707eee7fcd880a20bd8ab28531d8ad8d161",
     "hooks/scripts/common/doc-consistency.sh": "68c20873ca2af5c83c459c450697e8e1422e257ce9d928d7b91867fb7a265612",
     "hooks/scripts/common/doc-governance.sh": "afcdda04ebd9aaea6d27dcea03da2b1b0d3fce7c042d5028e8b294f5e5201d70",
@@ -66,13 +66,13 @@
     "scripts/shared/common/check_graphify_reminder.py": "2f72d4a7d5fa019f5a903f01d3c401b68147b22d9d7bcb77181afa2dfe03d6fe",
     "scripts/shared/common/doc-consistency-checker.py": "be43b98dfba4704400f153e68572c19970eb0888f8d7e3ee926e2413d33a5a7b",
     "scripts/shared/common/doc-health-check.py": "fdb1ff2e7ac57a728471a0dd2ea15a7f384712e925f7d265a050228b283bdb86",
-    "scripts/shared/doc-governance/README.md": "109731fb9fa8a5acb82f0145abbb1af29bf826a31b336a0c5ddd15b539df34f5",
-    "scripts/shared/doc-governance/config.tier-full.json": "ba28a9c1e2b12bb2956af147b73e91c19b2fdb03777f0e8a7dae7391c6a2bf3a",
-    "scripts/shared/doc-governance/config.tier-light.json": "20c0399fa1d60af4eb156e35d409b5bcb16e87f283cd437ba0ea70dfcde32470",
+    "scripts/shared/doc-governance/README.md": "333bfe037a4d83bae614ba1df302523f1a1b39513abecea9313e9cf9aa0c7297",
+    "scripts/shared/doc-governance/config.tier-full.json": "2f27988c1681c9cb2b75fa78b46bd12390b5a897d4bf8267232bd60be56327fc",
+    "scripts/shared/doc-governance/config.tier-light.json": "4454e48f64eeaabb0f0abc1c454b7a9f116c459d535d8f92d0c82de7314be3be",
     "scripts/shared/doc-governance/cron-daily.sh": "38b42cdd18cc2c92e367aff70e82a2846208537e1cfe28bb810fb751772f2f83",
     "scripts/shared/doc-governance/cron-weekly.sh": "196658f0563f972f4352f5b81c8c1a376be37378f83011f5d48280001f6a671e",
-    "scripts/shared/doc-governance/default-config.json": "8a50f07e505e45494c9f2714a36f6833ac7c9d6cfd8df9c1a1c65eec20b2317f",
-    "scripts/shared/doc-governance/doc_governance.py": "0efdbd6daf874fcf78ca3e507b7ef72b557eff9da8d27f82e4f972517d777ea2",
+    "scripts/shared/doc-governance/default-config.json": "06d0eb80dbab0f09c4e42a80adfe47d0e6a23e447c5253e3829fe4c89ed1642b",
+    "scripts/shared/doc-governance/doc_governance.py": "0aed2ebbe036e18e560bfa81022b703d0ddcd69d33fb3647e199e5fa81286fa9",
     "scripts/shared/doc-governance/doc_governance_lib.py": "9f3a5b28a5bca27889da68a8b0e5165911b9d60d0a6a71029c6109f88ccceb7e",
     "scripts/shared/doc-governance/domain-registry.example.json": "2f521b57a415e7968e1c2c25b16e986a970d54b8aa82715e1071410c4d3a5be7",
     "scripts/shared/doc-governance/edit_plan.py": "d3051376fe980e7f6e1a3f9ac044b68e240723bba8c94dd4a7c6d28fbe1eba6e",
@@ -96,7 +96,7 @@
     "engines/commit_msg_gate.py": "7b38351dcaeb5f8cc1d082da0e8ee595219eb86217643fde2450f2d2833b532a",
     "engines/dead_code_ratchet.py": "07bd7dc3a041cb7d084b7165dca2102c368b48fd1a8d24acac8bc5874d6a7183",
     "engines/doc_gate/__init__.py": "61aa792589fd7706ce25c1b40b89b96fed7442a7305234229b5911cac2dc00ec",
-    "engines/doc_gate/default-config.json": "8a50f07e505e45494c9f2714a36f6833ac7c9d6cfd8df9c1a1c65eec20b2317f",
+    "engines/doc_gate/default-config.json": "06d0eb80dbab0f09c4e42a80adfe47d0e6a23e447c5253e3829fe4c89ed1642b",
     "engines/doc_gate/doc_edit.py": "0a1d248d1b25cb927fc534ed34b97be577a06531b30f7a95c5300affb51450de",
     "engines/doc_gate/doc_render.py": "056e7956842ce94491ee8d70b8ad2b6558fecebcaf77723987cc4a75f5826f4b",
     "engines/doc_gate/doc_verify_html.py": "3048c58b081752e7e8e32566df717fdef44b6d3e859dbd7d385aeabb011a51dc",
@@ -120,7 +120,7 @@
     "engines/lib/test_ratchet_core.py": "8b0406f9dafd2928c1c1e1a2c733cdb1568fe874fa49d78f3254ada70a71ce81",
     "engines/lib/testsupport.py": "5685ea0d136e42b2080ac1465dbc8eb0f013fc5b0c141e8357f607825997b770",
     "engines/lib/worktree.py": "3ab4af578461371f8540bdff15390670138e8666cfd9e78e0ea6d3f381aa2d95",
-    "engines/lib/write_surface.py": "6cdb49527e3e8f7875306fa38db8d88c820e30ff25e19db0703178d66bf37449",
+    "engines/lib/write_surface.py": "92fe3e713629dcb4b27867e87faaded81c8c6a5c82de5cf5d71468bd0aa8c039",
     "engines/ratchet/__init__.py": "4a89b5a0dc14d90a5c3b00f265f3322ef17f311a3d75fbbd5d9191d9e8ae3ba3",
     "engines/ratchet/engine.py": "9b1597ef6155c9204a24df7364fe7fab48d4cd4fe71ff03643656d751a9d8454",
     "engines/ratchet/probes/__init__.py": "8dbd86be30e297391e1205688a79527252db55d82012cd74f22331502fbc6924",
@@ -150,5 +150,5 @@
     "scripts/governance_paths.py": "38c76cfecf7149b583b19fc71d86d4929295c14035a5e0f66185f752e74020ad",
     "scripts/utils.py": "66d2aec9e137b46e6b8e74e0bd7f316039f8e225d73ae6d95e2b839f3009447e"
   },
-  "manifest_sha256": "8ad954061d2d83c0cfe8eea2b350a921be82396e5854a6ab7f3e90d0f11d7871"
+  "manifest_sha256": "e0f5bb0a9a20a883d970d240dc92371542c7c8c353beac82d2dd3280e00bbc0b"
 }

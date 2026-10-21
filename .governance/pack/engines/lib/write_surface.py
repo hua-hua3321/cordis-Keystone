@@ -18,7 +18,10 @@ mode、`subprocess.run(["cp",…])`、`os.system`、`from shutil import copyfile
   逐站点比对，**新增/变更站点即红**。
 
 判据全部走 AST + import 别名归一（`from shutil import copyfile` / `import os as
-_o`），不做全文件正则猜测；已知不可检形态见 `KNOWN_UNDETECTABLE` 与
+_o`），不做全文件正则猜测；`.sh` 内 `python… - <<'PY'` heredoc 的正文按 Python
+AST 扫（BL016，detector v3：把 hooks/install.sh 这类「shell 包 Python」的跨仓
+写盘纳入视野；只认解释器 stdin + 可解析正文，防误报）。
+已知不可检形态见 `KNOWN_UNDETECTABLE` 与
 `scripts/check-apply-contract.py` 的「已知不可检形态」清单（诚实降级：闸只
 声明它能证明的；动态分派/C 扩展/外部进程由运行时执法腿兜底）。
 
@@ -35,7 +38,9 @@ from pathlib import Path
 
 # ── 版本（任一检测语义变更即 +1；基线里记录，不匹配即 error 语义）──
 # v2 = R4 ★① 白名单写盘 + 未知兜底（取代 v1 denylist 原语表）
-DETECTOR_VERSION = 2
+# v3 = BL016 heredoc 语言腿：`.sh` 内 `python3 - <<'PY'` 正文按 Python AST
+#      扫描（hooks/install.sh 跨仓配置写盘不再在 apply-contract 视野外）
+DETECTOR_VERSION = 3
 
 # ── 扫描面（★P1-1：DISCOVER_DIRS 与 rglob 统一为**仓根全量**）────────
 # 显式 deny 目录表：命中即剪枝（不再靠「白名单目录」隐含排除）。
@@ -72,6 +77,9 @@ KNOWN_UNDETECTABLE: tuple[tuple[str, str], ...] = (
                      "**不静默跳过**：闸按 `unparsable` 记为一个待判站点"),
     ("非登记后缀的载体", "deny 目录内的内容（archive/docs/logs/candidates/"
                          "rules）与二进制载体不在扫描面内（见 DENY_DIR_NAMES）"),
+    ("shell heredoc 内其它语言", "只识别 `python… - <<'DELIM'`（解释器 stdin）且正文可"
+                             " AST 解析的 heredoc（BL016）；heredoc 里嵌 ruby/perl/"
+                             "node 等其它语言、或写进文件的代码不进静态腿"),
 )
 
 # ── 写盘白名单（明确读 / 明确非文件操作）────────────────────────────
@@ -151,6 +159,18 @@ SH_NON_WRITE_TARGETS = frozenset({
     "/dev/null", "/dev/stderr", "/dev/stdout", "/dev/zero", "/dev/fd/1",
     "/dev/fd/2",
 })
+# BL016：shell heredoc 内嵌 Python 的写盘腿。
+# 判定谓词 = ② 该行命令段**确实调用了 python 解释器**（heredoc 是其 stdin）
+# 且 ③ heredoc 正文能通过 `ast.parse`。只用「分隔符叫 PY」当信号会误报
+# `cat <<'PY' > x.py`（内容不是被解释执行的写盘通道，文件写入本身已由
+# `>` 站点覆盖）；只用 `ast.parse` 当信号会把「恰好能解析成 Python 的
+# 普通文本」（如单个标识符）误判为代码。两条件同时成立才走 AST 腿。
+SH_HEREDOC_RE = re.compile(
+    r"(?<![<])<<(?P<dash>-?)[ \t]*(?P<q>['\"]?)"
+    r"(?P<delim>[A-Za-z_][A-Za-z0-9_]*)(?P=q)")
+SH_PY_INTERP_RE = re.compile(
+    r"(?:^|[\s;&|(`])(?:[^\s;&|()`]*/)?python[0-9.]*"  # python / python3 / 绝对路径
+    r"(?=[\s;&|)`]|$)")
 
 
 @dataclass(frozen=True)
@@ -585,6 +605,49 @@ def _looks_like_path(target: str) -> bool:
             or "." in t)
 
 
+def _shell_py_heredocs(clean: str, text: str) -> list[tuple[int, str, str]]:
+    """`.sh` 内「python 解释器 stdin heredoc」→ [(正文起始行, 分隔符, 正文)]。
+
+    - 用 `clean`（整行 shell 注释已置空，行号与原文对齐）定位 opener，避免把
+      注释里的 `python3 - <<'PY'` 当真实通道；
+    - 正文从 **原文** `text` 切（不能用 clean——正文里的 `#` 行是 Python
+      注释/字符串内容，清空会改变 AST）；
+    - `<<-` 按 shell 语义剥除正文行首 tab；
+    - 未闭合 heredoc 不猜内容（防止把余下全文当正文），跳过。
+    """
+    lines = text.split("\n")
+    clean_lines = clean.split("\n")
+    n = len(lines)
+    out: list[tuple[int, str, str]] = []
+    i = 0
+    while i < n:
+        line = clean_lines[i] if i < len(clean_lines) else ""
+        if "<<" not in line:
+            i += 1
+            continue
+        openers = [m for m in SH_HEREDOC_RE.finditer(line)
+                   if SH_PY_INTERP_RE.search(line[:m.start()])]
+        if not openers:
+            i += 1
+            continue
+        cursor = i + 1
+        for m in openers:
+            delim = m.group("delim")
+            dash = bool(m.group("dash"))
+            j = cursor
+            while j < n and lines[j].strip() != delim:
+                j += 1
+            if j >= n:  # 未闭合：不猜正文
+                break
+            body_lines = lines[cursor:j]
+            if dash:
+                body_lines = [ln.lstrip("\t") for ln in body_lines]
+            out.append((cursor + 1, delim, "\n".join(body_lines)))
+            cursor = j + 1
+        i = max(cursor, i + 1)
+    return out
+
+
 def detect_shell_sites(text: str, rel: str) -> list[Site]:
     clean = _strip_shell_comments(text)
     out: list[Site] = []
@@ -599,6 +662,19 @@ def detect_shell_sites(text: str, rel: str) -> list[Site]:
         if _looks_like_path(m.group(1)):
             ln = clean.count("\n", 0, m.start()) + 1
             out.append(Site(rel, "<shell>", "tee", ln))
+    # BL016：heredoc 语言腿——正文能解析为 Python 才走 AST（否则不是代码，
+    # 不猜）；站点函数名带 `<heredoc:PY>` 前缀，跨 heredoc/文件不串键。
+    import warnings
+    for start, delim, body in _shell_py_heredocs(clean, text):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(body)
+        except (SyntaxError, ValueError):
+            continue
+        for s in detect_python_sites(body, rel, tree=tree):
+            out.append(Site(rel, f"<heredoc:{delim}>/{s.func}", s.primitive,
+                            start + s.lineno - 1, s.digest))
     return out
 
 

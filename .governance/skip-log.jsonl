@@ -2,3 +2,4 @@
 {"gate": "doc-governance", "pre_commit_sha": "0414b30d15f117a5f813744d788294aedb065d99", "reason": "pack 0 2 77 生成副本入库（非源码改动） doc-governance 对生成面误报，显式跳过留痕", "ts": "2026-10-19T15:04:51Z"}
 {"gate": "*", "pre_commit_sha": "d6c5f635e541cd48764691ed60ea9f2cb8e8688d", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-10-21T16:09:15Z"}
 {"gate": "*", "pre_commit_sha": "d6c5f635e541cd48764691ed60ea9f2cb8e8688d", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-10-21T16:09:15Z"}
+{"gate": "*", "pre_commit_sha": "b2a875b5a0d119f2f6ffa4a81cdbf5ff88195215", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-10-21T21:57:49Z"}
