@@ -25,24 +25,40 @@
 set -e
 
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || exit 0)
+cd "$REPO_ROOT" 2>/dev/null || exit 0
 
-STAGED_CS=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -E '\.cs$' || true)
-if [ -z "$STAGED_CS" ]; then
-    exit 0
+# --full：跳过暂存早退，做全仓体检（CI / 手工 / 跨版本等价性对比用）
+FULL=0
+for _arg in "$@"; do
+    case "$_arg" in
+        --full) FULL=1 ;;
+    esac
+done
+
+if [ "$FULL" = "0" ]; then
+    STAGED_CS=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -E '\.cs$' || true)
+    if [ -z "$STAGED_CS" ]; then
+        exit 0
+    fi
 fi
 
-# 读取源码目录配置
+# 配置文件路径（src_dirs 由下方收集文件清单的 python 直接读取，
+# 不再单独起一次 python 解析——2026-10-22 重写时合并）
 PATHS_FILE="$REPO_ROOT/.governance/dotnet-paths.json"
-SRC_DIRS='["src"]'
-if [ -f "$PATHS_FILE" ]; then
-    SRC_DIRS=$(python3 -c "import json; print(json.dumps(json.load(open('$PATHS_FILE')).get('src_dirs', ['src'])))" 2>/dev/null || echo '["src"]')
-fi
 
-# 豁免文件清单 → 绝对路径表（供 grep -vFf 整行过滤）。
+# 豁免文件清单 → 绝对路径表（供逐文件比对过滤）。
 # 复审 🟠-1/🟠-2：豁免必须运行时留痕（放行时打印清单），配置写错必须告警
 # （fail-closed 但响亮，不静默退化）。
+#
+# 2026-10-22 顺带修一处临时文件泄漏：原文件里 trap 被定义三次
+# （EXCL_TMP / TMPFILE / FILELIST 各一次），后定义的覆盖前面的，最终只有
+# TMPFILE + FILELIST 被清理，EXCL_TMP 每次提交都留在 /tmp。改为先声明全部
+# 变量再设一次 trap（rm -f "" 无副作用）。
+TMPFILE=""
+EXCL_TMP=""
+FILELIST=""
+trap 'rm -f "$TMPFILE" "$EXCL_TMP" "$FILELIST"' EXIT
 EXCL_TMP=$(mktemp)
-trap "rm -f $TMPFILE $EXCL_TMP" EXIT
 if [ -f "$PATHS_FILE" ]; then
     python3 -c "
 import json, os, sys
@@ -67,21 +83,74 @@ fi
 
 # 扫描所有 DI 注册 → (接口, 实现) 二元组表（TK-sharpautocode-0001 判重口径）
 TMPFILE=$(mktemp)
-trap "rm -f $TMPFILE" EXIT
 
-# 先收集待扫文件清单（应用豁免），再交 python 解析二元组（bash sed 提不出实现列）
+# 先收集待扫文件清单（应用豁免），再交 python 解析二元组（bash sed 提不出实现列）。
+#
+# 2026-10-22 重写：原实现用 `grep -rlE 'services\.(Add...)<'` 全仓扫。macOS BSD
+# grep 对 1573 个 UTF-8 `.cs` 单次约 11 秒；改为单进程一次遍历后 0.15 秒。
+# 只换「文件发现」这一层，判重口径（TK-0001 二元组 / TK-0008 豁免 / TK-0015
+# 同文件合法形态）与解析逻辑一字未改。
+# 路径一律用 os.path.join(REPO_ROOT, src_dir) 构造，与旧版 `grep "$DIR"` 输出的
+# 绝对路径逐字符一致（不能用 realpath，否则 /tmp 与 /private/tmp 会错配豁免表）。
 FILELIST=$(mktemp)
-trap "rm -f $TMPFILE $FILELIST" EXIT
-while IFS= read -r src_dir; do
-    [ -z "$src_dir" ] && continue
-    DIR="$REPO_ROOT/$src_dir"
-    [ ! -d "$DIR" ] && continue
-    grep -rlE 'services\.(Add(Singleton|Scoped|Transient))<' "$DIR" \
-        --include="*.cs" \
-        --exclude-dir=obj --exclude-dir=bin --exclude-dir=Generated \
-        2>/dev/null || true
-done < <(echo "$SRC_DIRS" | python3 -c "import json,sys; [print(d) for d in json.load(sys.stdin)]" 2>/dev/null) \
-    | { [ -s "$EXCL_TMP" ] && grep -vFf "$EXCL_TMP" || cat; } > "$FILELIST" || true
+python3 - "$REPO_ROOT" "$PATHS_FILE" "$EXCL_TMP" > "$FILELIST" <<'PYEOF'
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+repo_root, paths_file, excl_file = sys.argv[1], sys.argv[2], sys.argv[3]
+
+src_dirs = ["src"]
+if os.path.isfile(paths_file):
+    try:
+        with open(paths_file, encoding="utf-8") as f:
+            data = json.load(f)
+        got = data.get("src_dirs") or ["src"]
+        if isinstance(got, list):
+            src_dirs = [str(d) for d in got]
+    except (OSError, ValueError):
+        src_dirs = ["src"]
+
+# 豁免清单（绝对路径）；EXCL_TMP 只收存在的文件，与旧版一致
+excluded: set[str] = set()
+if os.path.isfile(excl_file):
+    with open(excl_file, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                excluded.add(line)
+
+# 与旧版 grep 的 hint 正则逐字符一致（`services.` 前缀 + `<` 紧跟）
+HINT = re.compile(r"services\.(Add(Singleton|Scoped|Transient))<")
+# 等价于 --exclude-dir=obj/bin/Generated：按路径段判，不依赖是否有前导 /
+EXCLUDE_DIRS = {"obj", "bin", "Generated"}
+
+
+def is_excluded_dir(rel: str) -> bool:
+    parts = rel.replace("\\", "/").split("/")
+    return any(p in EXCLUDE_DIRS for p in parts[:-1])
+
+
+for d in src_dirs:
+    root = os.path.join(repo_root, d)
+    if not os.path.isdir(root):
+        continue
+    for p in sorted(Path(root).rglob("*.cs")):
+        rel = os.path.join(d, str(p.relative_to(root)))
+        if is_excluded_dir(rel):
+            continue
+        ap = os.path.join(root, str(p.relative_to(root)))
+        if ap in excluded:
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if HINT.search(text):
+            print(ap)
+PYEOF
 
 if [ -s "$FILELIST" ]; then
 python3 - "$FILELIST" >> "$TMPFILE" <<'PYEOF'

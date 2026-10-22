@@ -56,6 +56,7 @@ ln -s ../../../../central-governance/engines/dead_code_ratchet.py <项目>/skill
 | `context_pack` | `templates/task-dispatch/context-pack.md.tpl` | 上下文预消化包（任务书/增量包生成，控 token 成本；纯模板，项目填槽） |
 | `family_fanout` | `engines/verdict_verify/family_fanout.py` | 缺陷族扇出（同族清零判定的机检面） |
 | `live_numbers` | `scripts/check_report_numbers.py` | 活数字对账（`<!--num:…-->` 标签与实值一致） |
+| `lib_scan` | `engines/lib/lib_scan.py` | 跨检查器共享扫描层（TK-sharpautocode-0030 需求2）：os.walk 单遍 + 内容寻址持久索引（`<base>/.governance/.cache/lib_scan/index.json`，条目按 size+mtime_ns 校验）+ 提取器注册表（纯函数 `(text, relpath) -> dict`，ns/version 分区缓存）。缓存是性能件：损坏 fail-open 全量、不可写仅警告、extractor 非 dict 上抛。`--validate` 自检遍历集与 rglob 口径等价 |
 | `env_classify` | `scripts/env_inherent.py` | 环境固有分级（REAL / ENV-INHERENT，worktree 拓扑固有红不计入阻断） |
 
 ## dead_code_ratchet 性能与测试（2026-09-18）

@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.111",
-  "created": "2026-10-21T23:49:19Z",
+  "pack_version": "0.2.116",
+  "created": "2026-10-22T11:03:58Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -98,8 +98,8 @@
     },
     {
       "path": "hooks/scripts/common/check-agents-preservation.sh",
-      "sha256": "740d1ee761fc8afbcf93b5f35ab07231800d95a5c1f93dab3c943109df5e46ab",
-      "size": 2908
+      "sha256": "9df53446b8c0157a2f845bf0b34763ad45943e38c4db79cf71b4ee271378f5dd",
+      "size": 3410
     },
     {
       "path": "hooks/scripts/common/check-apply-contract.sh",
@@ -243,23 +243,23 @@
     },
     {
       "path": "hooks/scripts/dotnet/dotnet-di-check.sh",
-      "sha256": "5bcd8d8d9dbb4cff19330c9c720fdd43063742909c1ff3a9d94233ffde819b1d",
-      "size": 9493
+      "sha256": "9c8174cad166764fbfd223c242f448191bb63bce7b6c524e683378c34a5cf678",
+      "size": 11881
     },
     {
       "path": "hooks/scripts/dotnet/dotnet-god-class-check.sh",
-      "sha256": "e247702194340db7d0fda72ec95848505aa7953f2dcd2fb276da2de548aa7c5a",
-      "size": 3716
+      "sha256": "726ef5c8817474cd34d89d5e3f9ca3148cf085eb47839cb78c70d51ac227ae0f",
+      "size": 3522
     },
     {
       "path": "hooks/scripts/dotnet/dotnet-helper-ban.sh",
-      "sha256": "621a72dee739839e8f021fbf4620c198123ac69ca81fdf7832302cb8ec9b0f25",
-      "size": 2252
+      "sha256": "59cf0fdacfac2a03e58b9ee202aa13c9eff27d934019b57ba1e8eca44168e224",
+      "size": 3538
     },
     {
       "path": "hooks/scripts/dotnet/dotnet-obsolete-check.sh",
-      "sha256": "98f2ab5775a5661741eabea6a121b72552259c7e54b7823ff48a107ff64c9506",
-      "size": 2467
+      "sha256": "c53d9528ef9d4d87a87e9e5b5cbbe070a7dfa1900d723efaa397da0354a53c1b",
+      "size": 3443
     },
     {
       "path": "hooks/scripts/go/.gitkeep",
@@ -413,8 +413,8 @@
     },
     {
       "path": "engines/README.md",
-      "sha256": "40011bbb7c56bc58823f6a6276a32575e27437e39db3da76ba89a3ce47cc4f70",
-      "size": 12977
+      "sha256": "189ff8793e81b7b0200c1bca0e05b6b217d9f6991b9f7f3733e125d8fa1b695d",
+      "size": 13451
     },
     {
       "path": "engines/__init__.py",
@@ -535,6 +535,11 @@
       "path": "engines/lib/ledger.py",
       "sha256": "94da28439ac55df3d5cb7389317becc0df2aaec7b5e6b788561b89dc9cb8feab",
       "size": 17328
+    },
+    {
+      "path": "engines/lib/lib_scan.py",
+      "sha256": "1344ab4ee2d84fbef13fc56752d4bc3c0c2fd558201f31173f1ebef7e384bdb1",
+      "size": 16160
     },
     {
       "path": "engines/lib/ratchet_core.py",
@@ -727,6 +732,6 @@
       "size": 32212
     }
   ],
-  "content_fingerprint": "9401937534c39ad8a634dcb21140a3daa23e4a83b5991afbbaa0e06ea238a72e",
-  "signature": "b8e03a1fb98498cebf788f43913496f13b3a5363896879c220b98e89772476c7"
+  "content_fingerprint": "5dfc57835bb7efa2bbad397db4959ec72c5bbe6d4128bb79afca735557ea5793",
+  "signature": "396cfcc065276c1734bc3e923de0140507ed6f6dce8e039c066432a7313d5e52"
 }

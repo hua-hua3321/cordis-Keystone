@@ -37,8 +37,13 @@ done
 # 是仓库上一级，注释却称仓根），属埋雷——现取 `dirname $GATE/..` 即 engines
 # 的父目录，两态都对。
 source "$(dirname "${BASH_SOURCE[0]}")/_staged_paths_gate.sh"
+# P1-2（TK-sharpautocode-0030 审核轮）：`.governance/preservation-allowlist.json`
+# 是本闸的**配置输入面**（引擎入口即加载并 fail-closed 校验其形态）——纯
+# allowlist 提交也须进闸：无 AGENTS.md 暂存则无违规、exit 0；形态非法的
+# allowlist 不得因「本提交没碰 AGENTS.md」而静默放行（坏配置迟暴露）。
+# trigger 图案（.governance/hooks.json）同幅扩展，两侧逐字对齐。
 _cg_require_staged_paths check-agents-preservation \
-    '^AGENTS\.md$|^templates/AGENTS\.md\.tpl$'
+    '^AGENTS\.md$|^templates/AGENTS\.md\.tpl$|^\.governance/preservation-allowlist\.json$'
 GATE_ROOT=$(cd "$(dirname "$GATE")/.." && pwd)
 PYTHONPATH="$GATE_ROOT${PYTHONPATH:+:$PYTHONPATH}" \
     "$PYTHON" "$GATE" --repo "$REPO_ROOT" --staged
