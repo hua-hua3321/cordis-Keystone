@@ -45,7 +45,14 @@ from pathlib import Path
 # v4 = I-155 heredoc 形态补全：管道喂解释器（`cat <<'PY' | python3 -`）、
 #      命令段跨反斜杠续行（解释器/分隔符不共行）；远端 `ssh … python3 -` 与
 #      嵌套/动态 heredoc 如实登记为 KNOWN_UNDETECTABLE（不谎报覆盖）
-DETECTOR_VERSION = 4
+# v5 = I-158⑦ 远端判据改命令段起始（`echo ssh; python3 - <<'PY'` 本地站点
+#      不再漏检）；I-160③ `.replace`/`.rename` 按**接收者**判文件系统 API
+#      （`os.path.relpath(...).replace(os.sep,"/")` 字符串 .replace 不再假阳性）
+# v6 = I-158 复核 N-01：`import os.path` 只绑 head（`os`，不是 `os.path`）——
+#      v5 起 `import os` + `import os.path` 会把 `os` 别名成 `os.path`，令
+#      `os.replace/rename/remove/system/…` 等 10 个模块级原语 0 站点；
+#      N-02：远端判据的段首包装前缀扩到「赋值/env/timeout/组与子 shell」
+DETECTOR_VERSION = 6
 
 # ── 扫描面（★P1-1：DISCOVER_DIRS 与 rglob 统一为**仓根全量**）────────
 # 显式 deny 目录表：命中即剪枝（不再靠「白名单目录」隐含排除）。
@@ -193,9 +200,32 @@ SH_PIPE_PY_CMD_RE = re.compile(
     r"(?:[^\s;&|()`]*/)?python[0-9.]*")
 # I-155：远端执行（`ssh host python3 -`）——解释器在**远端**跑，正文写盘目标不在
 # 本仓文件系统。静态腿不把它计成本仓站点（避免把远端路径误判为本地跨仓写），
-# 如实登记在 KNOWN_UNDETECTABLE。出现在解释器之前的 ssh/scp 即判远端。
-SH_REMOTE_EXEC_RE = re.compile(
-    r"(?:^|[\s;&|(`])(?:ssh|scp|rsync|telnet)\b")
+# 如实登记在 KNOWN_UNDETECTABLE。I-158⑦：远端判据必须是**命令段起始**——
+# 旧式 `[\s;&|(]` 前缀任意位置命中，把 `echo ssh; python3 - <<'PY'` 这类
+# **本地** heredoc 误判为远端（审计漏检方向）。段前分隔符只认 `; & |` 与行首。
+# I-158 复核 N-02：段首还允许**包装前缀**（组/子 shell/取反/反引号起始、
+# `VAR=value` 赋值、`sudo/env/command/exec/nohup/time/timeout/…` 及其选项/时长
+# 参数）——`env FOO=1 ssh` / `FOO=1 ssh` / `timeout 30 ssh` / `x=$(ssh …` /
+# `{ ssh …` 的**真正执行命令**仍是 ssh，旧实现只认固定 5 个 wrapper 单 token
+# ⇒ 判本地（误报方向：把远端写入记成本仓写盘站点、要求录基线）。
+# 判定入口 = `_is_remote_segment()`（见 `_segment_before` 之后）。
+REMOTE_EXEC_CMDS = ("ssh", "scp", "rsync", "telnet")
+REMOTE_EXEC_RE = re.compile(r"(?:" + "|".join(REMOTE_EXEC_CMDS) + r")\b")
+REMOTE_WRAPPERS = frozenset({
+    "sudo", "env", "command", "exec", "nohup", "time", "timeout",
+    "stdbuf", "nice", "ionice", "xargs", "builtin", "unbuffer",
+})
+# 包装命令里「选项带取值」的常见项（`sudo -u root ssh` / `timeout -k 5 30 ssh`）
+REMOTE_OPT_VALUE_OPTS = frozenset({
+    "-u", "-g", "-C", "-h", "-r", "-t", "-n", "-s", "-k", "-o", "-e",
+    "-p", "-i", "-w", "-d", "-c",
+})
+_REMOTE_GROUP_START_RE = re.compile(r"(?:\$\(\s*|\(\s*|\{\s*|!\s*|`\s*)")
+_REMOTE_ASSIGN_RE = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_]*=(?:[^\s;&|(){}`]|(?:\"[^\"]*\"|'[^']*'|\$\([^()]*\)))*")
+_REMOTE_WORD_RE = re.compile(r"[^\s;&|(){}`$]+")
+_REMOTE_OPT_RE = re.compile(r"-[A-Za-z][A-Za-z0-9-]*")
+_REMOTE_DURATION_RE = re.compile(r"[0-9][0-9.]*[smhd]?")
 
 
 @dataclass(frozen=True)
@@ -332,12 +362,24 @@ def import_aliases(tree: ast.Module) -> dict[str, str]:
 
     这是 P0-1「`from shutil import copyfile` / `from os import replace` 绕过」
     的正面修法：别名归一后调用目标还原为 `shutil.copyfile` / `os.replace`。
+
+    **`import a.b` 只绑 head**（I-158 复核 N-01）：`import os.path` 在 Python 里
+    绑定的是 `os`（`os.path` 是属性的副作用），不是把 `os` 变成本地名 `os.path`。
+    旧实现 `alias[a.name.split(".")[0]] = a.name` 把 `import os.path` 记成
+    `{'os': 'os.path'}`，于是同文件（或后出现的 `import os` 被覆盖时）所有
+    `os.replace/rename/remove/system/…` 都被归一成 `os.path.replace` 等，
+    掉出模块级白名单 ⇒ 10 个原语 0 站点（detector v5 回归）。
+    带 asname 的 `import os.path as osp` 仍绑完整点名（`osp` → `os.path`）。
     """
     alias: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                alias[a.asname or a.name.split(".")[0]] = a.asname or a.name
+                if a.asname:
+                    alias[a.asname] = a.name
+                else:
+                    head = a.name.split(".")[0]
+                    alias[head] = head
         elif isinstance(node, ast.ImportFrom):
             mod = node.module or ""
             for a in node.names:
@@ -529,18 +571,29 @@ def _py_sites_in_body(body: list[ast.stmt], text: str,
             if dotted.startswith("tempfile.") or tail in WRITE_TEMPFILE_FUNCS:
                 if tail in WRITE_TEMPFILE_FUNCS:
                     return dotted
-            # 2) os.* / shutil.* 白名单动作
-            if dotted.startswith("os.") and tail in WRITE_OS_FUNCS:
+            # 2) os.* / shutil.* 白名单动作（只认模块级 `os.xxx`/`shutil.xxx`；
+            #    I-160③：`os.path.relpath(...).replace(...)` 的 dotted 也以 `os.`
+            #    开头，但不是 os.replace——用段数卡住，避免字符串 .replace 假阳性）
+            if dotted.count(".") == 1 and dotted.startswith("os.") \
+                    and tail in WRITE_OS_FUNCS:
                 return dotted
-            if dotted.startswith("shutil.") and tail in WRITE_SHUTIL_FUNCS:
+            if dotted.count(".") == 1 and dotted.startswith("shutil.") \
+                    and tail in WRITE_SHUTIL_FUNCS:
                 return dotted
             # 3) 通用写方法尾巴（obj.write_text / Path.mkdir / …）
             if tail in WRITE_METHOD_TAILS:
-                # `str.replace(a,b)`（2 参）不是写盘；`os.replace(src,dst)` 是
-                if tail in ("replace", "rename") and not dotted.startswith(
-                        ("os.", "shutil.", "Path.", "pathlib.")) \
-                        and len(node.args) != 1:
-                    return None
+                # `str.replace(a,b)`（2 参）不是写盘；`os.replace(src,dst)` /
+                # `Path.replace(dst)` 是。I-160③：按**接收者**判模块面——旧实现
+                # 按整串前缀 `os.` 放行，把 `os.path.relpath(...).replace(os.sep,"/")`
+                # （字符串 2 参 .replace）误登为写站点。只有接收者是文件系统
+                # API（os/shutil/pathlib/Path(...)）才直判；其他接收者仅 1 参
+                # （Path 实例的 os.replace 形态）保守计入。
+                if tail in ("replace", "rename"):
+                    recv = resolve_dotted(node.func.value, aliases)
+                    fs_api = (recv in ("os", "shutil", "pathlib", "Path")
+                              or (recv or "").endswith(".Path"))
+                    if not fs_api and len(node.args) != 1:
+                        return None
                 if tail == "open":
                     return None      # open 已在 0) 处理（读模式返回 None）
                 return f"{dotted}"
@@ -658,6 +711,80 @@ def _continued_suffix(clean_lines: list[str], i: int, col: int) -> str:
     return "\n".join(parts)
 
 
+def _segment_before(text: str, pos: int) -> str:
+    """`text[:pos]` 中**最后一个命令分隔符之后**的片段（I-158⑦）。
+
+    远端判据必须按段判：`scp a b; python3 - <<'PY'` 里 scp 在**上一段**，
+    它不使本段（python3 本地执行）变远端；`ssh host python3 -` 才是远端。
+    段界 = `; & |`。换行来自反斜杠续行拼接（`_continued_prefix`），续行是
+    **同一条逻辑命令**，故先压成空格——否则 `ssh host \\` + 续行 `python3 -`
+    会被误判为本地。
+    """
+    flat = text[:pos].replace("\n", " ")
+    start = 0
+    for m in re.finditer(r"[;&|]", flat):
+        start = m.end()
+    return flat[start:pos].lstrip(" \t(")
+
+
+def _is_remote_segment(seg: str) -> bool:
+    """命令段是否以「远端执行命令」开头（I-158⑦ + 复核 N-02 包装前缀）。
+
+    `seg` 是 `_segment_before()` 切出的**本段**文本（段界 `; & |`）。判据：
+    剥掉不改语义的段首前缀后，第一个命令词必须落在 `REMOTE_EXEC_CMDS`。
+
+    剥除的包装前缀（逐层）：
+    - 组/子 shell/取反/反引号起始：`(`、`{`、`$(`、`!`、反引号；
+    - 变量赋值：`VAR=value`（值可为引号串/`$(…)`/裸词）；
+    - 包装命令：`REMOTE_WRAPPERS`（sudo/env/command/exec/nohup/time/timeout/…）
+      及其选项（`sudo -u root`）与 timeout 时长（`timeout 30`）。
+
+    保守性：**只有**剥完前缀后紧邻远端命令才判远端；`echo ssh`（ssh 是参数
+    不是命令）、`FOO=1 python3 -`（本地解释器）仍判本地——否则会把本仓写盘
+    站点误吞成「远端」。
+    """
+    rest = seg.lstrip(" \t")
+    for _ in range(64):  # 前缀层数有限；上限只防病态输入
+        rest = rest.lstrip(" \t")
+        if not rest:
+            return False
+        m = _REMOTE_GROUP_START_RE.match(rest)
+        if m:
+            rest = rest[m.end():]
+            continue
+        m = _REMOTE_ASSIGN_RE.match(rest)
+        if m and m.end() > 0:
+            rest = rest[m.end():]
+            continue
+        m = _REMOTE_WORD_RE.match(rest)
+        if not m or m.group(0) not in REMOTE_WRAPPERS:
+            break
+        word = m.group(0)
+        rest = rest[m.end():]
+        # 吃掉包装命令自身的参数：选项（含已知带值选项的取值）/ timeout 时长
+        while True:
+            sp = re.match(r"\s+", rest)
+            if not sp:
+                break
+            after = rest[sp.end():]
+            opt = _REMOTE_OPT_RE.match(after)
+            if opt:
+                rest = after[opt.end():]
+                if opt.group(0) in REMOTE_OPT_VALUE_OPTS:
+                    val = _REMOTE_WORD_RE.match(rest.lstrip(" \t"))
+                    if val:
+                        skip = len(rest) - len(rest.lstrip(" \t"))
+                        rest = rest[skip + val.end():]
+                continue
+            if word == "timeout":
+                dur = _REMOTE_DURATION_RE.match(after)
+                if dur:
+                    rest = after[dur.end():]
+                    continue
+            break
+    return bool(REMOTE_EXEC_RE.match(rest))
+
+
 def _pipe_feeds_python(tail: str) -> bool:
     """heredoc 输出经管道喂给下游解释器（`cat <<'PY' | python3 -`）。
 
@@ -665,7 +792,7 @@ def _pipe_feeds_python(tail: str) -> bool:
     """
     for seg in tail.split("|")[1:]:
         seg = seg.strip()
-        if SH_REMOTE_EXEC_RE.match(seg):
+        if _is_remote_segment(seg):
             continue  # 远端解释器（ssh …）不计本仓站点，见 KNOWN_UNDETECTABLE
         m = SH_PIPE_PY_CMD_RE.match(seg)
         if not m:
@@ -704,9 +831,10 @@ def _shell_py_heredocs(clean: str, text: str) -> list[tuple[int, str, str]]:
             prefix = _continued_prefix(clean_lines, i, m.start())
             py = SH_PY_INTERP_RE.search(prefix)
             if py:
-                # 解释器在 ssh/scp 之后 ⇒ 远端执行，不计本仓站点
-                sh = SH_REMOTE_EXEC_RE.search(prefix)
-                if not (sh and sh.start() < py.start()):
+                # 解释器所在**命令段**段首即 ssh/scp ⇒ 远端执行，不计本仓站点。
+                # I-158⑦：必须按段判——前缀任意位置出现 ssh 会被 `echo ssh; …`
+                # 误判远端（审计漏检）。
+                if not _is_remote_segment(_segment_before(prefix, py.start())):
                     openers.append(m)
                     continue
             if _pipe_feeds_python(_continued_suffix(clean_lines, i, m.end())):

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 try:  # 包模式（engines.lib.ledger）
@@ -160,22 +161,24 @@ def append_entry(governance_dir: Path, section: str, entry: dict,
     return entry
 
 
-def read_section(governance_dir: Path, section: str,
-                 filename: str | None = None) -> list[dict]:
-    """读整节；文件不存在 = 空账（合法）；行损坏 = LedgerError（error
-    语义——台账损坏不是空账，禁静默吞行）。
+def _read_section_text(governance_dir: Path, section: str,
+                       filename: str | None = None
+                       ) -> tuple[Path, str | None]:
+    """读整节原始文本（持共享 flock；文件不存在 → (path, None)）。
+
     WB4-08：读侧持共享 flock（LOCK_SH）整段读取——与 append 的独占锁互斥，
-    瞬态并发写不再被误读为"末行不完整=损坏"；解析失败仍按损坏报错。"""
+    瞬态并发写不再被误读为"末行不完整=损坏"。
+    """
     import fcntl
     path = ledger_path(governance_dir, section, filename)
     if not path.exists():
-        return []
+        return path, None
     try:
         fd = os.open(path, os.O_RDONLY)
     except FileNotFoundError:
         # I-105（TOCTOU）：`exists()` 通过后文件被删——与上方早退同语义
         # （空账），不误报错。
-        return []
+        return path, None
     except OSError as exc:
         # I-105：目录/权限等 I/O 失败归 LedgerError（要件①），不裸逃逸。
         raise LedgerError(f"台账不可读（{path}）：{exc}") from exc
@@ -203,21 +206,87 @@ def read_section(governance_dir: Path, section: str,
         except OSError:
             # I-109③：close 失败不得裸逃逸
             pass
+    return path, text
+
+
+def read_section(governance_dir: Path, section: str,
+                 filename: str | None = None) -> list[dict]:
+    """读整节；文件不存在 = 空账（合法）；行损坏 = LedgerError（error
+    语义——台账损坏不是空账，禁静默吞行）。
+
+    行损坏含两类：JSON 语法坏行；**合法 JSON 但非对象**（`[]`/`null`/`"x"`/
+    标量）——后者 I-158 复核 N-06 起同样归 error（旧实现会把它塞进返回值、
+    直到消费方 `.get()` 才裸崩 AttributeError）。
+    """
+    path, text = _read_section_text(governance_dir, section, filename)
+    if text is None:
+        return []
     out = []
     for i, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
         try:
-            out.append(json.loads(line))
+            row = json.loads(line)
         except json.JSONDecodeError as exc:
             raise LedgerError(f"台账行损坏：{path}:{i}: {exc}") from exc
+        if not isinstance(row, dict):
+            raise LedgerError(
+                f"台账行损坏：{path}:{i}: 行必须是 JSON 对象，实为"
+                f" {type(row).__name__}（{line.strip()[:60]}）")
+        out.append(row)
     return out
+
+
+def read_section_tolerant(governance_dir: Path, section: str,
+                          filename: str | None = None
+                          ) -> tuple[list[dict], list[str]]:
+    """容错读整节：坏行**跳过并逐行报告**，不阻断其余行（I-158⑧）。
+
+    与 `read_section` 的区别只在解析失败的处理：本函数返回
+    `(有效条目, ["<path>:<lineno>: <原因>", ...])`。专供「读旧账只为去重」
+    这类不应被单行损坏卡死的场景（skip-log 首次读去重）；严格校验场景仍
+    必须走 `read_section`（台账损坏不是空账）。
+
+    「坏行」含两类（I-158 复核 N-06 补齐第二类）：JSON 语法坏行；**合法 JSON
+    但非对象**行（`[]`/`null`/`"x"`）——旧实现只捕 `JSONDecodeError`，非对象
+    行塞进返回值后由 `find_skiplog_entry` 的 `.get()` 裸崩 AttributeError
+    （跳过路径 fail-closed 阻断，与「坏行跳过」承诺不符）。
+    """
+    path, text = _read_section_text(governance_dir, section, filename)
+    if text is None:
+        return [], []
+    rows: list[dict] = []
+    bad: list[str] = []
+    for i, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            bad.append(f"{path}:{i}: {exc}")
+            continue
+        if not isinstance(row, dict):
+            bad.append(f"{path}:{i}: 非对象 JSON 行（{type(row).__name__}），"
+                       f"按坏行跳过：{line.strip()[:60]}")
+            continue
+        rows.append(row)
+    return rows, bad
 
 
 def find_skiplog_entry(governance_dir: Path, gate: str,
                        pre_commit_sha: str) -> dict | None:
-    """同 `(gate, pre_commit_sha)` 的既有 skip-log 行（去重判据单源）。"""
-    for row in read_section(governance_dir, SECTION_SKIP_LOG):
+    """同 `(gate, pre_commit_sha)` 的既有 skip-log 行（去重判据单源）。
+
+    I-158⑧：去重使 skip 路径**首次读**旧账——此前任一坏行都会让
+    `read_section` 抛 LedgerError，把**所有**跳过连带阻断（且上层误报
+    「写入失败」，实为读/账损坏）。去重只需要读旧账，不该被单行损坏卡死：
+    坏行逐行 WARNING 跳过（仍可见、不静默），余下有效行照常去重。
+    """
+    rows, bad = read_section_tolerant(governance_dir, SECTION_SKIP_LOG)
+    for detail in bad:
+        print(f"⚠️ skip-log 台账坏行已跳过（不阻断去重；请修账）：{detail}",
+              file=sys.stderr)
+    for row in rows:
         if row.get("gate") == gate and row.get("pre_commit_sha") == pre_commit_sha:
             return row
     return None

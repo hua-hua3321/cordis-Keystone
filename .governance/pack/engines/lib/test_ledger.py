@@ -76,6 +76,32 @@ class TestAppendAndRead(unittest.TestCase):
         with self.assertRaises(lg.LedgerError):
             lg.read_section(self.dir, "skip-log")
 
+    def test_non_object_json_line_is_error_in_strict_read(self):
+        """I-158 复核 N-06：合法 JSON 但非对象行（`[]`/`null`/`"x"`）在**严格读**
+        里归 LedgerError（旧实现塞进返回值，消费方 `.get()` 才裸崩）。"""
+        (self.dir / "skip-log.jsonl").parent.mkdir(parents=True)
+        for bad in ("[]", "null", '"gate"', "1"):
+            with self.subTest(line=bad):
+                (self.dir / "skip-log.jsonl").write_text(
+                    '{"gate":"a","ts":"t","pre_commit_sha":"s","reason":"r"}\n'
+                    + bad + "\n", encoding="utf-8")
+                with self.assertRaises(lg.LedgerError):
+                    lg.read_section(self.dir, "skip-log")
+
+    def test_non_object_json_line_tolerated_as_bad_row(self):
+        """N-06：容错读把非对象行当**坏行**报告，其余行照常返回（不裸崩）。"""
+        (self.dir / "skip-log.jsonl").parent.mkdir(parents=True)
+        (self.dir / "skip-log.jsonl").write_text(
+            '{"gate":"a","ts":"t","pre_commit_sha":"s","reason":"r"}\n'
+            '[]\n'
+            'not-json\n'
+            '{"gate":"b","ts":"t","pre_commit_sha":"s2","reason":"r2"}\n',
+            encoding="utf-8")
+        rows, bad = lg.read_section_tolerant(self.dir, "skip-log")
+        self.assertEqual([r["gate"] for r in rows], ["a", "b"])
+        self.assertEqual(len(bad), 2, bad)
+        self.assertTrue(any("非对象" in b for b in bad), bad)
+
     def test_append_only_preserves_existing_lines(self):
         lg.append_entry(self.dir, "skip-log",
                         gc.make_skiplog_entry("a", "t", "s1", "r1"))

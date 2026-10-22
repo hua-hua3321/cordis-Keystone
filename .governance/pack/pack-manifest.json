@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.116",
-  "created": "2026-10-22T11:03:58Z",
+  "pack_version": "0.2.117",
+  "created": "2026-10-22T16:17:42Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -93,8 +93,8 @@
     },
     {
       "path": "hooks/scripts/common/_staged_paths_gate.sh",
-      "sha256": "674419452afda331f0570795e11402c28652ed04d52a6257ae4529573046ae73",
-      "size": 2287
+      "sha256": "813e2dbd379769030f43eabac01dd4e64e1c5c2bf4b6f0de50a6cd518289c592",
+      "size": 3141
     },
     {
       "path": "hooks/scripts/common/check-agents-preservation.sh",
@@ -108,8 +108,8 @@
     },
     {
       "path": "hooks/scripts/common/check-arch-contract.sh",
-      "sha256": "5245dba3cfa627e44779612c19d3dd9465efa4539a3e9aa014241e47e1da0c8c",
-      "size": 806
+      "sha256": "30ad838a9f358d87d477162e77a3f1327f239b6df9ac96ed963f560c051da6b4",
+      "size": 903
     },
     {
       "path": "hooks/scripts/common/check-capability-wiring.sh",
@@ -308,8 +308,8 @@
     },
     {
       "path": "scripts/shared/doc-governance/README.md",
-      "sha256": "991c3fcefa38d6fd64e903acd1f10e4d1e90c2dbf69935f67380e0998b48f1bc",
-      "size": 18852
+      "sha256": "615e5c88cc95c22eea92eb036cc1cd831ef3eb245673a8d6adb5a4ab257fa7c6",
+      "size": 20468
     },
     {
       "path": "scripts/shared/doc-governance/config.tier-full.json",
@@ -333,13 +333,13 @@
     },
     {
       "path": "scripts/shared/doc-governance/default-config.json",
-      "sha256": "e689aa636ed6032dfef0ba7d8423db4d624b476d73aaf3bc9a241ed668d98870",
-      "size": 6328
+      "sha256": "34d7512178c0ab98c0042fd2078d876b678c46d13531af014eb854929145e6e5",
+      "size": 6528
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance.py",
-      "sha256": "4eab705df9db1bbc23fa7876d6ef87b7f5805341f77d8f81d7770cd0436c2142",
-      "size": 235885
+      "sha256": "88ed88cb06d5c322b182543e8af96a61bad524a80b82bcdccc247858c2570ba2",
+      "size": 257386
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance_lib.py",
@@ -463,8 +463,8 @@
     },
     {
       "path": "engines/doc_gate/default-config.json",
-      "sha256": "e689aa636ed6032dfef0ba7d8423db4d624b476d73aaf3bc9a241ed668d98870",
-      "size": 6328
+      "sha256": "34d7512178c0ab98c0042fd2078d876b678c46d13531af014eb854929145e6e5",
+      "size": 6528
     },
     {
       "path": "engines/doc_gate/doc_edit.py",
@@ -533,8 +533,8 @@
     },
     {
       "path": "engines/lib/ledger.py",
-      "sha256": "94da28439ac55df3d5cb7389317becc0df2aaec7b5e6b788561b89dc9cb8feab",
-      "size": 17328
+      "sha256": "1dec55c338175a088dfb87c5eb066fdd0f04a72bf805abe68fe423d8328171db",
+      "size": 20443
     },
     {
       "path": "engines/lib/lib_scan.py",
@@ -568,8 +568,8 @@
     },
     {
       "path": "engines/lib/test_ledger.py",
-      "sha256": "f7c068d5adafda13fedb831be6e94574e303ff61f168ea73c0ab61ad76016008",
-      "size": 11409
+      "sha256": "b3623560dba6acf6ab73d726d42b3c4cfa4c9f1242614e241c91fb282e4f8410",
+      "size": 12872
     },
     {
       "path": "engines/lib/test_ratchet_core.py",
@@ -588,8 +588,8 @@
     },
     {
       "path": "engines/lib/write_surface.py",
-      "sha256": "dd11fa6e79568e253464c88ff5c05efbfbfeddd5403fb6649df82c18a56436d8",
-      "size": 52425
+      "sha256": "baa231e2f24e27cd9ac9cf06e7f8308ec7de311379bd92b52b4f9b7c498fcf4f",
+      "size": 59546
     },
     {
       "path": "engines/ratchet/__init__.py",
@@ -732,6 +732,6 @@
       "size": 32212
     }
   ],
-  "content_fingerprint": "5dfc57835bb7efa2bbad397db4959ec72c5bbe6d4128bb79afca735557ea5793",
-  "signature": "396cfcc065276c1734bc3e923de0140507ed6f6dce8e039c066432a7313d5e52"
+  "content_fingerprint": "bf8235491348ef113c262e557876f77eeef34fd8483162076f8233b534d8dc06",
+  "signature": "9154f9fa86857e412471ebc47ae53297e77b729beaa500ac04059c7e9f99bbf1"
 }

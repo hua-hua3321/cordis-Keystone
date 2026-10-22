@@ -2285,26 +2285,67 @@ _TEST_PATH_PREFIX = r"((?:/)?" + r"(?:" + _PATH_SEG + r"/)*)"
 # 文件引用：绝对/`../`/多级相对/裸文件名一律成 token（存在性由解析器判）
 _TEST_FILE_REF_RE = re.compile(
     r"(?<![\w/.-])" + _TEST_PATH_PREFIX + r"(test_[A-Za-z0-9_]+\.py)")
+# I-156①：`文件::类::方法`（pytest 类式 nodeid，包外文件同样适用）。
+# 类名可选——`文件::方法` 仍由同一正则覆盖（group(3) 恒为方法名）。
 _TEST_PAIR_REF_RE = re.compile(
     r"(?<![\w/.-])" + _TEST_PATH_PREFIX + r"(test_[A-Za-z0-9_]+\.py)"
-    r"::(test_[A-Za-z0-9_]+)")
+    r"::(?:[A-Za-z_][A-Za-z0-9_]*::)?(test_[A-Za-z0-9_]+)")
 _TEST_MODULE_REF_RE = re.compile(r"\btests\.(test_[A-Za-z0-9_]+)\b")
+# 四轮 P2-4：**元变量文件 + nodeid** 模板（`tests/<test_file>.py::test_ok`、
+# `<test_file.py>::TestCls::test_ok`）。文件段是 `<...>` 元变量（括号内无 `/`）
+# 时整条 nodeid 是模板——④ 裸函数腿不得把尾部 method 名当真实函数引用，否则
+# 模板写法在真仓误报「未找到 def test_ok」（实测假阳性，line 14）。
+# 含 `/` 的路径形态（`<tests/test_ghost.py>::test_ok`）不匹配本正则：② 文件腿
+# 仍按其真实路径判缺失（ERROR 不被吞）。整段抹空后按 1 token 计（不误触 ④ 的
+# 零 token advisory）。
+_TEST_METAVAR_NODEID_RE = re.compile(
+    r"<[^<>\n/]+>(?:\.py)?::[A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*")
 _TEST_FUNC_REF_RE = re.compile(r"\b(test_[A-Za-z0-9_]{2,})\b")
 _TEST_DEF_RE = re.compile(r"^\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\(",
                           re.MULTILINE)
-# 占位示例（围栏内整段已剔除；行内 code / 正文里的占位 token 另行剔除）：
-# `test_x.py`、`test_your_test.py`、`path/to/test_foo.py` 之类不得当真实引用。
-_PLACEHOLDER_TEST_STEMS = frozenset({
-    "test_x", "test_xx", "test_xxx", "test_xxxx",
-    "test_your_test", "test_your_test_file", "test_your_file", "test_your_name",
-    "test_example", "test_sample", "test_placeholder", "test_tbd", "test_todo",
-    "test_dummy", "test_foo", "test_bar", "test_baz", "test_abc",
-    "test_file", "test_module", "test_dir", "test_name",
-})
-_PLACEHOLDER_PATH_SEGS = frozenset({
-    "path/to", "your_project", "your-project", "your/repo", "some/repo",
-    "myproject", "my-project", "your_repo", "...",
-})
+# I-156④：零 token 形态识别——验收节出现这些词却解析不出任何引用时给 advisory。
+_TEST_HINT_RE = re.compile(
+    r"\bpytest\b|\bunittest\b|\bdoctest\b|\btox\b|\bnox\b|\btest\b(?![-_])|"
+    r"测试|单测|用例|回归", re.IGNORECASE)
+# I-156②（2026-10-22 二轮 P1-1）：占位判定降为**段级等值**。旧实现对整条 ref
+# 做无锚 `search`（`placeholder|example|sample|dummy|todo|myproject|…` 命中任意
+# 子串），把 `tests/test_sample_data.py`、`examples/test_api.py`、裸
+# `test_sample_data` 等**合法引用**静默成占位（文件真缺失也不判 = 新假阴性）。
+# 现行只认三类显式信号，且一律**整段等值**、不做子串匹配：
+#   ① 占位词作完整段：path 段 `placeholder`/`tbd`；stem **去掉 `test_` 前缀后
+#      整名等值**（`test_placeholder`/`test_tbd` 算占位，`test_placeholder_validation`
+#      不算 = 真名，缺失必须 ERROR——三轮 P2-E 收紧）；纯 x stem（`test_x`/
+#      `test_xx`/`test_xxx`…，`^test_x+$`）——注意 `test_xxxx_heavy` 不是纯 x；
+#   ② 占位路径前缀：`path/to/`、`some/repo/`、`your_*` 段（`your_project/`）；
+#   ③ 省略号：`…` 或 `...`。
+# `sample`/`todo`/`dummy`/`example`/`myproject` **不是**占位词——它们是合法测试名
+# 的常见组成部分（`test_sample_data.py` 缺失必须 ERROR）。
+# `<...>`（三轮 P1-1 / 四轮 P2-3 订正）分两类，判别信号**只有一条**：括号内
+# token 是否含路径分隔符 `/`（是否带 `.py` 后缀不影响判别）——
+#   · **无 `/`** → 元变量（`tests/<test_file>.py` 里的 `<test_file>`、散文
+#     `<test>`/`<test_file>`/`<test_file.py>`）→ 占位忽略；**已知边界**：无 `/`
+#     的具体文件名（`<test_ghost.py>`）同样落此类而被忽略——形状上与元变量不可
+#     区分，按保守方向取「不误报真模板」；要判具体文件请带路径写
+#     `<tests/test_ghost.py>` 或裸 `tests/test_ghost.py`（四轮 P2-3，见
+#     `tests/test_i156_acceptance_refinements.py` 边界锁）。
+#   · **含 `/`** → 路径形态（`<tests/test_ghost.py>`）→ 剥括号按真实路径判
+#     存在性（缺失 ERROR，I-156② 二轮负例锁）。
+# ①②两条腿由 `_is_placeholder_span` 统一判，④裸函数腿另补同守卫（token 落在
+# `<...>` 内即占位，否则 `tests/<test_file>.py` 里的 `test_file` 会被当裸函数
+# 引用误报「未找到 def test_file」）；元变量文件 + nodeid（`<test_file>.py::test_ok`）
+# 由 ⓪ 腿整段抹空（四轮 P2-4）。
+_PURE_X_STEM_RE = re.compile(r"^test_x+$")
+# stem 去 `test_` 前缀后整名等值即占位（P2-E：不再按 `_`/`-` 切分词匹配——
+# 那样 `test_placeholder_validation` 这种真名会被静默吞掉）
+_PLACEHOLDER_STEMS = frozenset({"placeholder", "tbd"})
+# stem 的 `_`/`-` 切分词里只有 `your*` 仍是占位信号（模板示例名 `test_your_name`）；
+# path 段另加 `x{2,}`（`xxx/` 是占位目录，stem 里的 `xxxx` 可能只是名字组成部分）
+_PLACEHOLDER_SEG_RE = re.compile(r"^(?:your(?:[-_].*)?)$", re.IGNORECASE)
+_PLACEHOLDER_PATH_SEG_RE = re.compile(r"^(?:placeholder|tbd|x{2,}|your(?:[-_].*)?)$",
+                                      re.IGNORECASE)
+# 显式占位路径前缀（多段；旧实现把它们按单段比较，永不命中 = 死条目）
+_PLACEHOLDER_PATH_PREFIXES = ("path/to/", "some/repo/", "your/repo/")
+_ELLIPSIS_MARKERS = ("…", "...")
 _ABS_TEST_PATH_RE = re.compile(r"^(?:/|~[/\\]|[A-Za-z]:[/\\])")
 # rglob 兜底时跳过的重目录（避免大仓全树扫描）
 _TEST_SCAN_PRUNE_DIRS = frozenset({
@@ -2320,13 +2361,12 @@ _TEST_FILE_INDEX_CACHE: dict[tuple[str, str], dict[str, list[str]]] = {}
 _TEST_FILE_DEFS_CACHE: dict[str, set[str]] = {}
 
 
-def _accept_section_slice(lines: list[str], fenced: set[int],
-                          sections: list[str]) -> tuple[int, list[str], int]:
-    """定位第一个验收节：返回 (0-based 标题行, 节内行文本, 标题层级)。
+def _accept_section_bounds(lines: list[str], fenced: set[int],
+                           sections: list[str]) -> tuple[int, int, int]:
+    """验收节边界：返回 (0-based 标题行, 节结束行 exclusive, 标题层级)。
 
-    节范围 = 标题行之后直到下一个**同级或更高级**标题（子标题留在节内）。
-    围栏行以空串占位保留（P1-1：围栏内容不参与引用扫描，但**行号不得位移**）。
-    未找到 → (-1, [], 0)。
+    节范围 = 标题行之后直到下一个**同级或更高级**标题（子标题留在节内）；
+    围栏内的 `#` 行不算标题。未找到 → (-1, -1, 0)。
     """
     heading_re = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
     for i, line in enumerate(lines):
@@ -2338,17 +2378,28 @@ def _accept_section_slice(lines: list[str], fenced: set[int],
         if not any(hm.group(2).strip().startswith(s) for s in sections):
             continue
         level = len(hm.group(1))
-        body: list[str] = []
         for j in range(i + 1, len(lines)):
             if j in fenced:
-                body.append("")  # P1-1：围栏内示例不是引用（占位保行号）
                 continue
             nx = heading_re.match(lines[j].strip())
             if nx and len(nx.group(1)) <= level:
-                break
-            body.append(lines[j])
-        return i, body, level
-    return -1, [], 0
+                return i, j, level
+        return i, len(lines), level
+    return -1, -1, 0
+
+
+def _accept_section_slice(lines: list[str], fenced: set[int],
+                          sections: list[str]) -> tuple[int, list[str], int]:
+    """定位第一个验收节：返回 (0-based 标题行, 节内行文本, 标题层级)。
+
+    围栏行以空串占位保留（P1-1：围栏内容不参与引用扫描，但**行号不得位移**）。
+    未找到 → (-1, [], 0)。
+    """
+    start, end, level = _accept_section_bounds(lines, fenced, sections)
+    if start < 0:
+        return -1, [], 0
+    body = [("" if j in fenced else lines[j]) for j in range(start + 1, end)]
+    return start, body, level
 
 
 def _accept_test_debug(msg: str) -> None:
@@ -2378,24 +2429,111 @@ def _defined_test_names(project_root: Path, test_root: str,
 
 
 def _is_placeholder_test_ref(ref: str) -> bool:
-    """占位示例（`test_x.py` / `path/to/test_foo.py` / `<test>.py`）不算真实引用。"""
+    """真占位示例才算占位（I-156② 二轮：段级等值，非子串；三轮 P2-E 收紧 stem）。
+
+    只认显式占位信号（详见 `_PURE_X_STEM_RE` 上方的常量注释）：
+    `…`/`...`、去 `test_` 前缀后整名等值的 `placeholder`/`tbd`、纯 x stem
+    （`test_x`/`test_xxx`）、`your_*` 段、`path/to|some/repo` 前缀。普通名字
+    （`test_file.py`、`test_name.py`、`test_sample_data.py`、
+    `test_placeholder_validation.py`、`test_example_runner.py`、
+    `examples/test_api.py`）不再静默——缺失按 ERROR 报。
+    """
     r = ref.replace("\\", "/").strip()
-    if "<" in r or ">" in r:
+    if not r:
+        return False
+    if any(m in r for m in _ELLIPSIS_MARKERS):
         return True
-    parts = r.split("/")
-    stem = Path(parts[-1]).stem.lower()
-    if stem in _PLACEHOLDER_TEST_STEMS:
+    low = r.lower()
+    if low.startswith(_PLACEHOLDER_PATH_PREFIXES):
         return True
-    return any(p.lower() in _PLACEHOLDER_PATH_SEGS for p in parts[:-1])
+    parts = [p for p in low.split("/") if p]
+    if not parts:
+        return False
+    if any(_PLACEHOLDER_PATH_SEG_RE.match(p) for p in parts[:-1]):
+        return True
+    stem = Path(parts[-1]).stem
+    if _PURE_X_STEM_RE.match(stem):
+        return True
+    # P2-E：`placeholder`/`tbd` 只认**整名等值**（去 `test_`/`test-` 前缀后），
+    # 不再按 `_`/`-` 切分词匹配——否则 `test_placeholder_validation.py` 这类
+    # 真名被静默（文件名含占位词 ≠ 文件本身是占位模板）。
+    name = re.sub(r"^test[-_]", "", stem, count=1)
+    if name.lower() in _PLACEHOLDER_STEMS:
+        return True
+    return any(_PLACEHOLDER_SEG_RE.match(t) for t in re.split(r"[-_]+", stem) if t)
 
 
-def _foreign_test_ref_reason(ref: str) -> str:
+def _is_placeholder_span(text: str, span: tuple[int, int], ref: str) -> bool:
+    """行内 `<...>` 包裹的 **metavariable** 也算占位（正则只吃括号内的 token）。
+
+    两类（三轮 P1-1 定稿，四轮 P2-3 订正表述；判别信号**只有一条** = 括号内
+    token 是否含路径分隔符 `/`，`.py` 后缀不影响判别）：
+      · **无 `/`** → 元变量（`<test_file>`、`tests/<test_file>.py` 的
+        `<test_file>`、`<test_file.py>`、散文 `<test>`）→ 占位，忽略。
+        **已知边界**：`<test_ghost.py>` 这类无 `/` 的具体文件名同样被忽略——
+        形状上与元变量不可区分，取「不误报真模板」方向；要判具体文件请写
+        `<tests/test_ghost.py>` 或裸路径（四轮 P2-3 边界锁）。
+      · **含 `/`** → 路径形态（`<tests/test_ghost.py>`）→ 具体路径声明，不按
+        占位剔除，仍按真实路径判存在性（缺失 ERROR，I-156② 二轮负例锁）。
+    """
+    a, b = span
+    if a > 0 and b < len(text) and text[a - 1] == "<" and text[b] == ">" \
+            and "/" not in ref:
+        return True
+    return _is_placeholder_test_ref(ref)
+
+
+# I-156③：跨仓前缀只认**显式标记**。除 `../`/绝对路径外，本仓可经
+# `acceptance.cross_repo_prefixes` 声明外部仓前缀；中央库额外读取
+# `governance/active-projects.json` 的注册项目名（大小写不敏感）作为显式来源。
+# 首段在项目内不存在但**未**命中以上标记（如 `tets/test_x.py` 笔误）不再跳过，
+# 按本仓路径缺失报 ERROR——旧「首段不存在即外部」规则会吞掉真缺失。
+_CROSS_REPO_PREFIX_CACHE: dict[str, frozenset[str]] = {}
+
+
+def _registered_project_prefixes(project_root: Path) -> frozenset[str]:
+    """中央库注册表里的项目名（仅当 `<root>/governance/active-projects.json` 存在）。"""
+    key = str(project_root)
+    cached = _CROSS_REPO_PREFIX_CACHE.get(key)
+    if cached is not None:
+        return cached
+    names: set[str] = set()
+    registry = Path(project_root) / "governance" / "active-projects.json"
+    if registry.is_file():
+        try:
+            data = json.loads(registry.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = []
+        if isinstance(data, list):
+            for entry in data:
+                if isinstance(entry, dict) and entry.get("name"):
+                    names.add(str(entry["name"]).strip().lower())
+    cached = frozenset(names)
+    _CROSS_REPO_PREFIX_CACHE[key] = cached
+    return cached
+
+
+def _cross_repo_prefixes(project_root: Path, acfg: dict) -> frozenset[str]:
+    """显式跨仓前缀 = 配置声明 ∪ 注册项目名（仅用于跳过存在性判定）。"""
+    explicit = acfg.get("cross_repo_prefixes") or ()
+    if isinstance(explicit, str):
+        explicit = (explicit,)
+    names = {str(x).strip().lower() for x in explicit if str(x).strip()}
+    return frozenset(names) | _registered_project_prefixes(project_root)
+
+
+def _foreign_test_ref_reason(ref: str,
+                             cross_repo_prefixes: frozenset[str] = frozenset()
+                             ) -> str:
     """跨仓/绝对路径 → 非本仓存在性判定（返回理由，空串 = 本仓引用）。"""
     r = ref.replace("\\", "/")
     if _ABS_TEST_PATH_RE.match(r):
         return "绝对路径"
     if ".." in r.split("/"):
         return "跨仓相对路径"
+    first = r.split("/")[0].lower()
+    if first and first in cross_repo_prefixes:
+        return "跨仓前缀"
     return ""
 
 
@@ -2441,12 +2579,13 @@ def _test_file_defs(path: Path) -> set[str]:
 
 def _resolve_test_file(ref: str, project_root: Path, test_root: str,
                        test_glob: str) -> tuple[str, str]:
-    """解析一条测试文件引用 → (state, detail)，state ∈ {ok, missing, skip}。
+    """解析一条测试文件引用 → (state, detail)，state ∈ {ok, missing}。
 
     一级：项目根相对直解（`tests/unit/test_a.py` / `engines/**/test_a.py`）；
     二级：basename 兜底（`test_a.py` 或路径写歪但同名测试存在）；
-    跨仓（`../`）/绝对路径 → skip（不参与本仓存在性判定，debug 记录）；
-    多级相对路径且首段在项目内不存在（如 `otherrepo/tests/test_a.py`）→ skip。
+    外部引用（`../`/绝对路径/显式跨仓前缀）在调用方 `_foreign_test_ref_reason`
+    先跳过；**首段在项目内不存在但未命中外部标记 = 本仓缺失**
+    （I-156③：旧「首段不存在即外部」会吞掉 `tets/test_x.py` 这类真缺失）。
     """
     r = ref.replace("\\", "/").strip()
     while r.startswith("./"):
@@ -2466,12 +2605,6 @@ def _resolve_test_file(ref: str, project_root: Path, test_root: str,
             if h == r or h.endswith("/" + r):
                 return "ok", h
         return "ok", hits[0]
-    first = r.split("/")[0]
-    if first in (test_root, "tests", "test"):
-        # 测试根前缀的缺失路径 = 真缺失（不因测试根尚未建立而静默跳过）
-        return "missing", r
-    if first and not (Path(project_root) / first).exists():
-        return "skip", r
     return "missing", r
 
 
@@ -2486,28 +2619,99 @@ def _blank_ref_spans(text: str, spans: list[tuple[int, int]]) -> str:
     return "".join(chars)
 
 
+# I-156④（2026-10-22 二轮 P2-2）：advisory 触发前先剔除两类「看起来像测试但
+# 不是可核对引用」的噪音——尖括号 metavariable（`<test>`）与「无回归」类
+# 表述（`无回归`/`无新增回归`/「不引入回归」是结论语，不是运行判据）。
+_HINT_ANGLE_SPAN_RE = re.compile(r"<[^<>]*>")
+_NO_REGRESSION_RE = re.compile(
+    r"(?:无|没有|不引入|不产生|零|不存在)(?:新增)?回归(?:风险|问题)?")
+
+
+def _hint_text(raw_lines: list[str]) -> str:
+    """advisory 用的提示文本：去尖括号 metavariable、去「无回归」结论语。"""
+    text = "\n".join(raw_lines)
+    text = _HINT_ANGLE_SPAN_RE.sub("", text)
+    return _NO_REGRESSION_RE.sub("", text)
+
+
+def _resolvable_ref_in_raw(raw_lines: list[str], project_root: Path,
+                           test_root: str, test_glob: str,
+                           cross_repo: frozenset[str]) -> bool:
+    """围栏原文里是否已有可核对的测试引用（P2-2：围栏内有效 nodeid 不提示）。
+
+    引用提取跳过围栏（避免示例误报），但「解析不出引用」的 advisory 若对围栏内
+    真 nodeid 也报，就与事实不符（提示语自称「解析不出」）。此函数只做
+    「有没有一个能解析到的引用」判定，不做缺失上报。
+    """
+    for text in raw_lines:
+        if not text.strip():
+            continue
+        for m in _TEST_PAIR_REF_RE.finditer(text):
+            ref = m.group(1) + m.group(2)
+            if _is_placeholder_span(text, m.span(), ref) \
+                    or _is_placeholder_test_ref(m.group(3)):
+                continue
+            if _foreign_test_ref_reason(ref, cross_repo):
+                continue
+            state, detail = _resolve_test_file(ref, project_root, test_root,
+                                               test_glob)
+            if state == "ok" and m.group(3) in _test_file_defs(
+                    Path(project_root) / detail):
+                return True
+        for m in _TEST_FILE_REF_RE.finditer(text):
+            ref = m.group(1) + m.group(2)
+            if _is_placeholder_span(text, m.span(), ref):
+                continue
+            if _foreign_test_ref_reason(ref, cross_repo):
+                continue
+            state, _detail = _resolve_test_file(ref, project_root, test_root,
+                                                test_glob)
+            if state == "ok":
+                return True
+    return False
+
+
 def _accept_test_ref_findings(doc, section_lines: list[str],
                               section_start: int, project_root: Path,
-                              acfg: dict) -> list[Finding]:
-    """DoD 节引用的测试文件/测试函数必须存在（I-149②，P1-1 三级提取）。
+                              acfg: dict,
+                              raw_section_lines: Optional[list[str]] = None,
+                              ) -> list[Finding]:
+    """DoD 节引用的测试文件/测试函数必须存在（I-149②，I-156 收窄）。
 
     引用形态（配置 `acceptance.test_root` / `test_file_glob`）：
       · 文件：`tests/unit/test_x.py` / `engines/pkg/test_x.py` / `test_x.py`
         → 项目根相对直解，未命中再按 basename 兜底（嵌套/包内/裸名）；
-      · `文件::函数`：函数必须**在该文件**内有 def；
+      · nodeid：`文件::函数` **或** `文件::类::方法`（I-156①，pytest 类式
+        nodeid；文件存在且文件内有该 def → 不报，缺 def → ERROR）；
       · 模块：`tests.test_x` → `<test_root>/test_x.py`；
       · 裸函数：`test_xxx` → 必须在 `<project>/<test_root>/**/<glob>` 中有 def。
-    围栏代码块整段不参与（`_accept_section_slice` 置空）；行内 code 里的
-    占位示例（`test_x.py` / `<test>`）按占位表剔除；跨仓/绝对路径跳过。
+    围栏代码块不参与引用提取（`_accept_section_slice` 置空）；但零 token 提示
+    （④）会扫含围栏原文——围栏里的 `pytest -q` 同样是不可解析判据。行内 code
+    里的真占位示例按**段级等值**剔除（`…`/`...`、去 `test_` 前缀后整名等值的
+    placeholder/tbd、纯 x stem、`your_*` 段、`path/to`/`some/repo` 前缀；
+    I-156②二轮 + 三轮 P2-E）；`test_file`/`test_name`/`test_sample_data`/
+    `test_placeholder_validation` 等普通名字与 `sample`/`todo`/`dummy`/
+    `example`/`myproject` 不再是占位词（缺失即 ERROR）。`<...>` 分两类（三轮
+    P1-1 / 四轮 P2-3 订正）：括号内是无 `/` 的元变量（`tests/<test_file>.py`、
+    散文 `<test_file>`、`<test_file.py>`）→ 占位忽略（①②两条腿与 ④ 裸函数腿
+    同判据；**已知边界**：无 `/` 的 `<test_ghost.py>` 同样忽略，要判具体文件请
+    带路径）；括号内是路径形态（`<tests/test_ghost.py>`）→ 剥括号按真实路径判
+    存在性（缺失 ERROR）。**元变量文件 + nodeid**（`<test_file>.py::test_ok`）
+    整条按模板抹空（四轮 P2-4：不把尾部 method 名当裸函数引用；路径形态不吞）。
+    跨仓只在 `../`/绝对路径/显式跨仓前缀时跳过（I-156③）。
     找不到 → ERROR `ACCEPT-TEST-MISSING`（R39 `enforceable: yes`，缺测试即挂账）。
+    零 token 形态（节内出现 pytest/unittest/测试等词但解析不出任何引用）→
+    WARNING `ACCEPT-TEST-UNRESOLVED`（advisory，不阻断；I-156④，禁止静默）。
     """
     test_root = str(acfg.get("test_root", _ACCEPT_DEFAULT_TEST_ROOT))
     test_glob = str(acfg.get("test_file_glob", _ACCEPT_DEFAULT_TEST_GLOB))
+    cross_repo = _cross_repo_prefixes(project_root, acfg)
     findings: list[Finding] = []
     reported_files: set[str] = set()
     pair_seen: set[tuple[str, str]] = set()
     module_seen: set[str] = set()
     func_line: dict[str, int] = {}
+    ref_tokens = 0
 
     def _missing_file(ref: str, detail: str, line_no: int) -> None:
         if ref in reported_files:
@@ -2518,7 +2722,9 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
             doc_rel=doc.rel_path, line=line_no,
             message=(f"R39：DoD 引用的测试文件不存在（{detail}）——"
                      f"「引用的测试不存在 = 挂账」（R39 落地纪律）"),
-            fix_hint="补建该测试文件，或把引用改成实际存在的测试/探针",
+            fix_hint=("补建该测试文件，或把引用改成实际存在的测试/探针；"
+                      "若确属外部仓，先在该仓 acceptance.cross_repo_prefixes "
+                      "声明跨仓前缀（否则按本仓缺失报，I-156③）"),
             auto_fixable=False))
 
     for off, text in enumerate(section_lines):
@@ -2526,16 +2732,29 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
             continue
         line_no = section_start + 2 + off  # 1-based：标题下一行起
         work = text
-        # ① `文件::函数`（精确绑定：函数须在该文件内）
+        # ⓪ 元变量 nodeid 模板（四轮 P2-4）：`tests/<test_file>.py::test_ok` /
+        # `<test_file.py>::TestCls::test_ok`——文件段是 `<...>` 元变量时整条是
+        # 模板，整段抹空并计 1 token（否则 ④ 把尾部 method 名当裸函数引用，
+        # 在真仓误报「未找到 def test_ok」）。含 `/` 的路径形态不匹配本正则，
+        # 缺失仍由 ② 文件腿报（不吞真缺失）。
+        metavar_spans = [m.span() for m in _TEST_METAVAR_NODEID_RE.finditer(work)]
+        if metavar_spans:
+            ref_tokens += 1
+            _accept_test_debug(
+                f"元变量 nodeid 模板跳过: {len(metavar_spans)} 处 (line {line_no})")
+            work = _blank_ref_spans(work, metavar_spans)
+        # ① nodeid `文件::函数` / `文件::类::方法`（精确绑定：def 须在该文件内）
         spans: list[tuple[int, int]] = []
         for m in _TEST_PAIR_REF_RE.finditer(work):
             ref = m.group(1) + m.group(2)
             func = m.group(3)
             spans.append(m.span())
-            if _is_placeholder_test_ref(ref) or _is_placeholder_test_ref(func):
+            ref_tokens += 1
+            if _is_placeholder_span(work, m.span(), ref) \
+                    or _is_placeholder_test_ref(func):
                 _accept_test_debug(f"占位示例跳过: {ref}::{func} (line {line_no})")
                 continue
-            reason = _foreign_test_ref_reason(ref)
+            reason = _foreign_test_ref_reason(ref, cross_repo)
             if reason:
                 _accept_test_debug(f"跨仓/绝对路径跳过: {ref}（{reason}, line {line_no}）")
                 continue
@@ -2544,9 +2763,6 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
             pair_seen.add((ref, func))
             state, detail = _resolve_test_file(ref, project_root, test_root,
                                                test_glob)
-            if state == "skip":
-                _accept_test_debug(f"外部路径跳过: {ref}（首段不在项目内, line {line_no}）")
-                continue
             if state == "missing":
                 _missing_file(ref, detail, line_no)
                 continue
@@ -2564,18 +2780,16 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
         for m in _TEST_FILE_REF_RE.finditer(work):
             ref = m.group(1) + m.group(2)
             spans.append(m.span())
-            if _is_placeholder_test_ref(ref):
+            ref_tokens += 1
+            if _is_placeholder_span(work, m.span(), ref):
                 _accept_test_debug(f"占位示例跳过: {ref} (line {line_no})")
                 continue
-            reason = _foreign_test_ref_reason(ref)
+            reason = _foreign_test_ref_reason(ref, cross_repo)
             if reason:
                 _accept_test_debug(f"跨仓/绝对路径跳过: {ref}（{reason}, line {line_no}）")
                 continue
             state, detail = _resolve_test_file(ref, project_root, test_root,
                                                test_glob)
-            if state == "skip":
-                _accept_test_debug(f"外部路径跳过: {ref}（首段不在项目内, line {line_no}）")
-                continue
             if state == "missing":
                 _missing_file(ref, detail, line_no)
         work = _blank_ref_spans(work, spans)
@@ -2584,6 +2798,7 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
         for m in _TEST_MODULE_REF_RE.finditer(work):
             name = m.group(1)
             spans.append(m.span())
+            ref_tokens += 1
             if _is_placeholder_test_ref(name):
                 continue
             if name in module_seen:
@@ -2600,9 +2815,15 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
                 auto_fixable=False))
         work = _blank_ref_spans(work, spans)
         # ④ 裸函数 `test_xxx`（文件/模块名 token 已在上游抹空）
+        # 三轮 P1-1：token 落在 `<...>` 内（`tests/<test_file>.py`、散文
+        # `<test_file>`）时是元变量，不是函数引用——文件腿对 `test_file>.py`
+        # 不产 token，若这里不设同守卫就会误报「未找到 def test_file」。
+        # `<tests/test_ghost.py>` 的 `test_ghost` 已被 ② 文件腿整段抹空，故
+        # 本守卫不会吞掉 r1 要求的路径缺失 ERROR。
         for m in _TEST_FUNC_REF_RE.finditer(work):
             name = m.group(1)
-            if name.endswith("_") or _is_placeholder_test_ref(name):
+            ref_tokens += 1
+            if name.endswith("_") or _is_placeholder_span(work, m.span(), name):
                 continue
             func_line.setdefault(name, line_no)
 
@@ -2619,6 +2840,26 @@ def _accept_test_ref_findings(doc, section_lines: list[str],
                              f"在 {test_root}/ 下未找到 def {name}"),
                     fix_hint="补建该测试函数，或把引用改成实际存在的测试",
                     auto_fixable=False))
+    # I-156④：零 token 形态不得静默——出现测试相关词却一条引用都解析不出时
+    # 给 advisory（WARNING，不阻断），提示把「pytest -q」改写成可核对的 nodeid。
+    # 提示扫描用含围栏原文；围栏内的运行命令同样是「不可解析」的证据。
+    # P2-2（二轮）：围栏里已写出**可解析**的 nodeid/文件时不再提示（提示语自称
+    # 「解析不出」与事实不符）；`<test>` 这类尖括号元变量与「无回归」结论语
+    # 不算测试线索（`_hint_text` 先剔除）。
+    hint_lines = raw_section_lines if raw_section_lines is not None \
+        else section_lines
+    if ref_tokens == 0 and _TEST_HINT_RE.search(_hint_text(hint_lines)) \
+            and not _resolvable_ref_in_raw(hint_lines, project_root, test_root,
+                                           test_glob, cross_repo):
+        findings.append(Finding(
+            level="WARNING", code="ACCEPT-TEST-UNRESOLVED",
+            doc_rel=doc.rel_path, line=section_start + 2,
+            message=("R39：验收节提到测试但解析不出任何可核对的测试引用"
+                     "（文件/nodeid/模块/函数）——存在性判据无法生效"),
+            fix_hint=("把运行命令改写成可解析引用（如 "
+                      "`tests/test_x.py::TestClass::test_method`），"
+                      "或确认为人工判据并写明"),
+            auto_fixable=False))
     return findings
 
 
@@ -2637,9 +2878,16 @@ def check_acceptance(index: DocIndex, config: dict,
     硬排除（I-149①）：`acceptance.exclude_dirs`（默认 docs/archive、
     docs/90_归档、90_归档）与 `acceptance.exclude_suffixes`（默认 .render.md /
     .render.html 派生镜像）——归档规划文档与渲染副本缺节不报。
-    引用判据（I-149②）：验收节内引用的 `test_*.py` 文件 / `tests.test_x`
-    模块 / `test_xxx` 函数必须存在，否则 ERROR `ACCEPT-TEST-MISSING`
-    （R39 `enforceable: yes`；`acceptance.check_test_refs=false` 可关）。
+    引用判据（I-149② / I-156 收窄）：验收节内引用的 `test_*.py` 文件 /
+    `文件::类::方法` nodeid / `tests.test_x` 模块 / `test_xxx` 函数必须存在，
+    否则 ERROR `ACCEPT-TEST-MISSING`（R39 `enforceable: yes`；
+    `acceptance.check_test_refs=false` 可关）。占位只认段级等值的显式信号
+    （`<...>` 内无 `/` 的元变量如 `tests/<test_file>.py`/`<test_file>` 一律按占位
+    忽略，含 `/` 的路径形态 `<tests/test_ghost.py>` 仍判存在性；三轮 P1-1。
+    无 `/` 的具体文件名 `<test_ghost.py>` 亦按元变量忽略 = 已知边界，四轮 P2-3；
+    元变量文件 + nodeid `<test_file>.py::test_ok` 整条按模板，四轮 P2-4），
+    跨仓只在 `../`/绝对路径/显式跨仓前缀时跳过，零 token 形态给 WARNING
+    `ACCEPT-TEST-UNRESOLVED`（advisory；详见 `_accept_test_ref_findings`）。
     豁免：**正文标记** `> R39 豁免：<非空理由>`（机检只认 blockquote + 非空
     理由；空理由 = 无理由豁免，仍报 ERROR）。
       —— 与 R39 规则正文的偏离：规则写「frontmatter `acceptance: none` +
@@ -2714,8 +2962,13 @@ def check_acceptance(index: DocIndex, config: dict,
             ))
             continue
         if has_section and check_test_refs and not exempt_reason:
+            # I-156④：零 token 提示需看含围栏的原文（围栏里的 `pytest -q` 同样是
+            # 不可解析的判据），引用提取仍只用 sec_lines（围栏已置空）。
+            _, raw_end, _ = _accept_section_bounds(lines, fenced, sections)
+            raw_sec_lines = lines[sec_start + 1:raw_end]
             findings.extend(_accept_test_ref_findings(
-                doc, sec_lines, sec_start, root, acfg))
+                doc, sec_lines, sec_start, root, acfg,
+                raw_section_lines=raw_sec_lines))
     return findings
 
 
@@ -3593,6 +3846,50 @@ _PLAN_STRUCT_EXEMPT_PLACEHOLDERS = frozenset({
     "x", "xx", "xxx", "todo", "tbd", "n/a", "na", "-", "--", "无", "略",
     "待补", "待定", "稍后", "同上", "不需要",
 })
+# I-156⑤：豁免理由须带**可追溯引用**（issue / 决策记录），否则只是自由文本
+# 「免」——校验为 WARNING（不阻断豁免本身，也不破坏存量具名理由）。
+_PLAN_STRUCT_EXEMPT_REF_RE = re.compile(
+    r"\b(?:I|TK|DOC|ADR|DEC|ISSUE)-\d+\b|\bR\d{1,3}\b|"
+    r"\bissue\s*#?\d+\b|\bdecision\s*#?\d+\b|"
+    r"(?:docs/)?decisions?/[^\s)）]+|决策记录|裁定记录",
+    re.IGNORECASE)
+# I-156⑤（2026-10-22 二轮 P2-3）：引用校验不止语法——`I-NNN` 还须在本仓台账
+# `docs/ISSUES.md` 里登记（`I-999999` 这类明显非法编号要暴露）。TK/DOC/R/ADR
+# 分散在收件箱/规则/决策多套台账，仍只做语法校验（不跨台账存在性，避免误报）。
+# 台账缺失或不可读 → 不校验（项目侧可能没有该文件，不能一律判非法）。
+_ISSUE_LEDGER_REL = "docs/ISSUES.md"
+# 值 = (文件 mtime_ns 或 None（不存在）; 编号集合或 None（不可读/不存在））。
+# 三轮 P2-D：键含 mtime ⇒ 台账改写后进程内下一轮自动失效（旧实现按 project_root
+# 永久缓存，长驻 audit/多轮 fetcher 会读到陈旧台账）。台账不存在时 mtime=None，
+# 下次调用照样 stat 一次（不缓存「不存在」这一状态），创建后立即可见。
+_ISSUE_LEDGER_CACHE: dict[str, tuple[Optional[int],
+                                    Optional[frozenset[str]]]] = {}
+
+
+def _known_issue_ids(project_root: Path) -> Optional[frozenset[str]]:
+    """`docs/ISSUES.md` 内登记的问题编号（`I-NNN`）；台账不可用 → None。
+
+    进程级缓存按文件 mtime 失效（P2-D）；同进程内台账被改写后下次调用即重读。
+    """
+    key = str(project_root)
+    path = Path(project_root) / _ISSUE_LEDGER_REL
+    try:
+        mtime: Optional[int] = path.stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    cached = _ISSUE_LEDGER_CACHE.get(key)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    ids: Optional[frozenset[str]] = None
+    if mtime is not None:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = None
+        if text is not None:
+            ids = frozenset(re.findall(r"\bI-\d{1,6}\b", text))
+    _ISSUE_LEDGER_CACHE[key] = (mtime, ids)
+    return ids
 
 
 def _is_docs_top_level(rel: str) -> bool:
@@ -3623,11 +3920,14 @@ def _plan_struct_scope_candidate(doc, rel: str) -> bool:
     return False
 
 
-def _plan_struct_exempt_reason(doc) -> str:
-    """正文具名豁免 `> PLAN-STRUCT 豁免：<理由>`（围栏内不算；P2-3 收紧）。
+def _plan_struct_exempt_marker(doc) -> tuple[int, str]:
+    """正文具名豁免标记位置：返回 `(1-based 行号, 理由)`；无有效标记 → `(1, "")`。
 
     理由须成句（去掉首尾空白后 ≥ `_PLAN_STRUCT_EXEMPT_MIN_REASON` 字）且不是
-    占位词——否则视为无理由，仍走 14 项结构判据。
+    占位词——否则视为无理由，仍走 14 项结构判据。I-156⑤：理由还应带
+    issue/决策引用；缺引用不取消豁免，但由调用方报 WARNING（审批面可追溯）。
+    三轮 P2-C：行号返回**实际标记行**（旧实现恒 line=1，BADREF/UNREF 的
+    WARNING 指不到豁免标记，评审者要自己全篇找）。
     """
     lines = doc.raw.split("\n")
     fenced = _fenced_lines(lines)
@@ -3642,8 +3942,13 @@ def _plan_struct_exempt_reason(doc) -> str:
             continue
         if reason.lower() in _PLAN_STRUCT_EXEMPT_PLACEHOLDERS:
             continue
-        return reason
-    return ""
+        return i + 1, reason
+    return 1, ""
+
+
+def _plan_struct_exempt_reason(doc) -> str:
+    """兼容包装：只取理由（行号由 `_plan_struct_exempt_marker` 提供）。"""
+    return _plan_struct_exempt_marker(doc)[1]
 
 
 def check_plan_doc_structure(index: DocIndex, config: dict,
@@ -3679,6 +3984,7 @@ def check_plan_doc_structure(index: DocIndex, config: dict,
     # P2-3：豁免清单可审计——audit/verbose 以 INFO 列出（不静默吸收）
     verbose = bool(config.get("_verbose") or config.get("verbose"))
     exempt_rows: list[tuple[str, str, str]] = []
+    known_issue_ids = _known_issue_ids(Path(project_dir)) if project_dir else None
     constants["markers"]
     review_key = constants["review_key"]
     inherit_heading = suite["sections"]["inherit"] if suite else None
@@ -3726,9 +4032,36 @@ def check_plan_doc_structure(index: DocIndex, config: dict,
             continue
         # I-154①：具名正文豁免（每篇单独给理由；禁批量授）——豁免仍「可见」
         # （会进入候选判定），只是不参与结构判据。
-        exempt_reason = _plan_struct_exempt_reason(doc) if is_candidate else ""
+        exempt_line, exempt_reason = (
+            _plan_struct_exempt_marker(doc) if is_candidate else (1, ""))
         if exempt_reason:
             exempt_rows.append(("marker", rel, exempt_reason))
+            # I-156⑤：审批面校验——理由须引用 issue/决策记录（可追溯）。
+            # 校验不取消豁免（WARNING，不阻断），只把「自由文本免」暴露出来。
+            if not _PLAN_STRUCT_EXEMPT_REF_RE.search(exempt_reason):
+                findings.append(Finding(
+                    level="WARNING", code="PLAN-STRUCT-EXEMPT-UNREF",
+                    doc_rel=doc.rel_path, line=exempt_line,
+                    message=(f"PLAN-STRUCT 豁免理由缺 issue/决策引用"
+                             f"（审批面不可追溯）：{exempt_reason}"),
+                    fix_hint=("在理由中引用 issue/决策记录（如 I-156、DOC-041、"
+                              "ADR-0001），或在 wiring-constants legacy_exempt "
+                              "具名登记来源")))
+            elif known_issue_ids is not None:
+                # I-156⑤ 二轮：`I-NNN` 还须在台账里存在（明显非法编号暴露，
+                # WARNING 不取消豁免）；台账缺失时 known_issue_ids=None 不校验。
+                stale = sorted({m for m in re.findall(r"\bI-\d{1,6}\b",
+                                                     exempt_reason)
+                                if m not in known_issue_ids})
+                if stale:
+                    findings.append(Finding(
+                        level="WARNING", code="PLAN-STRUCT-EXEMPT-BADREF",
+                        doc_rel=doc.rel_path, line=exempt_line,
+                        message=(f"PLAN-STRUCT 豁免引用的台账编号不存在"
+                                 f"（{', '.join(stale)}）：{exempt_reason}；"
+                                 f"台账 = {_ISSUE_LEDGER_REL}"),
+                        fix_hint=("把引用改成台账内已登记的编号，或先登记该问题；"
+                                  "确属外部台账时改用 DOC-/ADR- 等规则/决策引用")))
             continue
         # PLAN-UNDECLARED：docs/plans 下的新规划文档必须显式声明（review
         # 键或 plan-doc 锚）——否则「省略声明」即可逃出闸（2026-10-09 体检
@@ -4476,6 +4809,12 @@ _SEVERITY_EXEMPT_CODES = frozenset({
     "INDEX-ROW-ADDED",             # 设计 INFO：auto-index 成功提示
     # P2-3：豁免台账条目是 audit 的 INFO 清单，不得被 check 级 severity 抬成 ERROR
     "PLAN-STRUCT-EXEMPT",
+    # I-156⑤：豁免理由审批面校验是 advisory（WARNING），不得被抬成阻断
+    "PLAN-STRUCT-EXEMPT-UNREF",
+    # I-156⑤ 二轮：引用编号在台账不存在同样是 advisory，不取消豁免
+    "PLAN-STRUCT-EXEMPT-BADREF",
+    # I-156④：零 token 测试引用是 advisory（WARNING），不得阻断
+    "ACCEPT-TEST-UNRESOLVED",
 })
 
 # P2-1（2026-10-22 二轮）：R39 新增硬判据的**不可降级码**。

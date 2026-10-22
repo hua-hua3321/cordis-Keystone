@@ -288,6 +288,7 @@
     "check_test_refs": true,
     "test_root": "tests",
     "test_file_glob": "test_*.py",
-    "_comment": "I-149：exclude_dirs/exclude_suffixes 排除归档与 .render 镜像（派生副本缺节不代表真源缺节）；marker_globs=顶层 docs/*.md 一旦自带验收节即纳入引用面（I-154）；check_test_refs=true 时验收节引用的 test_*.py/tests.test_x/test_xxx 必须存在（ACCEPT-TEST-MISSING）"
+    "cross_repo_prefixes": [],
+    "_comment": "I-149：exclude_dirs/exclude_suffixes 排除归档与 .render 镜像（派生副本缺节不代表真源缺节）；marker_globs=顶层 docs/*.md 一旦自带验收节即纳入引用面（I-154）；check_test_refs=true 时验收节引用的 test_*.py/tests.test_x/test_xxx 必须存在（ACCEPT-TEST-MISSING）；cross_repo_prefixes=显式跨仓前缀（如 [\"Foo\"] 声明外部仓 Foo），I-156③（三轮 P2-B 进默认配置，拷贝 pack 的项目也能看到该旋钮）"
   }
 }

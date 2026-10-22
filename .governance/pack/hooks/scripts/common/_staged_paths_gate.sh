@@ -11,6 +11,16 @@
 #       '^templates/|^governance/active-projects\.json$'
 #   … 真正执行 …
 #
+# 变更集口径（I-160④ 统一；I-158 复核 N-05 对齐）：
+#   `--diff-filter=ACMRTD --no-renames`
+#   - **含 D**：删除受检面文件同样「触碰受检面」——删源码/删基线/删 checker 都
+#     改变闸的判定结果（旧 ACMR 让删除与改名静默 no-op，删除方向会漏检）；
+#   - **加 --no-renames**：`--name-only` 在改名被识别为 R 时**只呈现新路径**，
+#     旧路径（受检面可能正是它）就丢了；关掉改名识别后改名表现为 D(旧)+A(新)，
+#     两侧路径都进变更集；
+#   - 不含 U/X/B：unmerged/broken 由 git 自行拒绝提交，不进变更集。
+#   ⚠️ 该口径影响所有使用本 helper 的闸（16+）：受检面文件被删时闸会真跑，
+#   闸体若要求文件存在即 fail-closed（预期方向）。
 # 语义（_cg_require_staged_paths）：
 #   - staged 为空 → exit 0
 #   - staged 与 pattern 有交集 → return 0（继续执行）
@@ -33,7 +43,7 @@ _cg_require_staged_paths() {
     fi
     local repo="${REPO_ROOT:-$(pwd)}"
     local staged
-    staged=$(git -C "$repo" diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)
+    staged=$(git -C "$repo" diff --cached --name-only --diff-filter=ACMRTD --no-renames 2>/dev/null || true)
     if [ -z "$staged" ]; then
         exit 0
     fi
@@ -47,7 +57,7 @@ _cg_staged_paths_hit() {
     local path_regex="$1"
     local repo="${REPO_ROOT:-$(pwd)}"
     local staged
-    staged=$(git -C "$repo" diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)
+    staged=$(git -C "$repo" diff --cached --name-only --diff-filter=ACMRTD --no-renames 2>/dev/null || true)
     if [ -z "$staged" ]; then
         return 1
     fi
