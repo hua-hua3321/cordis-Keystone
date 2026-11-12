@@ -25,6 +25,8 @@ public sealed record KeystoneSettings
     /// malformed values throw (fail-fast at startup). Manual binding keeps the host AOT-safe
     /// (doc 00 T9, rule 0 §5); the configuration-binder source generator is a later option.
     /// </summary>
+    /// <param name="configuration">配置根（读取 keystone 节）。</param>
+    /// <returns>绑定结果（节缺失时返回文档化默认值）。</returns>
     public static KeystoneSettings Bind(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -42,6 +44,11 @@ public sealed record KeystoneSettings
         };
     }
 
+    /// <summary>解析 TimeSpan 配置值（键缺失时回退默认值）。</summary>
+    /// <param name="section">keystone 配置节。</param>
+    /// <param name="key">配置键名。</param>
+    /// <param name="fallback">键缺失时的回退值。</param>
+    /// <returns>解析出的时间跨度或回退值。</returns>
     private static TimeSpan Parse(IConfigurationSection section, string key, TimeSpan fallback)
     {
         var raw = section[key];

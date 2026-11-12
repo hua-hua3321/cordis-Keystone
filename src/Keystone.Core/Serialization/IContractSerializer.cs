@@ -9,8 +9,12 @@ namespace Keystone.Core.Serialization;
 public interface IContractSerializer
 {
     /// <summary>序列化为字节（契约类型源生成）。</summary>
+    /// <param name="value">待序列化的契约值。</param>
+    /// <returns>契约字节（源生成编码）。</returns>
     byte[] Serialize<T>(T value);
 
     /// <summary>从字节反序列化（契约类型源生成）。</summary>
+    /// <param name="data">契约字节。</param>
+    /// <returns>反序列化的契约值。</returns>
     T Deserialize<T>(byte[] data);
 }

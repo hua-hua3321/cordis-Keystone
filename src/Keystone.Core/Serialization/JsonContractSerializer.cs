@@ -12,6 +12,8 @@ public sealed class JsonContractSerializer : IContractSerializer
 {
     private readonly JsonSerializerContext _context;
 
+    /// <summary>用源生成 JsonSerializerContext 注册表创建（context 为 null 时抛出）。</summary>
+    /// <param name="context">STJ 源生成注册表（为 null 时抛出 ArgumentNullException）。</param>
     public JsonContractSerializer(JsonSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
