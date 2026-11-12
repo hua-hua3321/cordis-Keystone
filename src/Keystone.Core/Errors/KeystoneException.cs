@@ -4,11 +4,12 @@ namespace Keystone.Core.Errors;
 /// 框架级异常，携带稳定、机器可读的错误码。
 /// 错误码取自 <see cref="ErrorCode"/> 码表（M6，doc 12 §8），并与
 /// <see cref="Contracts.TaskResult.ErrorCode"/> 对齐（doc 06 §1）；
+/// 未显式指定错误码的构造重载统一回退到 <see cref="GenericCode"/>。
 /// 实现方不得依赖消息文本做控制流判断。
 /// </summary>
 public class KeystoneException : Exception
 {
-    /// <summary>标准构造函数使用的通用回退错误码（CA1032）。</summary>
+    /// <summary>标准构造函数使用的通用回退错误码（CA1032），取值 <see cref="ErrorCode.Generic"/>。</summary>
     public const string GenericCode = ErrorCode.Generic;
 
     /// <summary>用默认错误码与默认消息构造异常。</summary>
