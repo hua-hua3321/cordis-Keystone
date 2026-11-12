@@ -1,14 +1,14 @@
 namespace Keystone.Core.Errors;
 
 /// <summary>
-/// Framework-level exception carrying a stable, machine-readable error code.
-/// Codes come from the <see cref="ErrorCode"/> catalog (M6, doc 12 §8) and align with
-/// <see cref="Contracts.TaskResult.ErrorCode"/> (doc 06 §1);
-/// implementers must not rely on message text for control flow.
+/// 框架级异常，携带稳定、机器可读的错误码。
+/// 错误码取自 <see cref="ErrorCode"/> 码表（M6，doc 12 §8），并与
+/// <see cref="Contracts.TaskResult.ErrorCode"/> 对齐（doc 06 §1）；
+/// 实现方不得依赖消息文本做控制流判断。
 /// </summary>
 public class KeystoneException : Exception
 {
-    /// <summary>Generic fallback code for the standard constructors (CA1032).</summary>
+    /// <summary>标准构造函数使用的通用回退错误码（CA1032）。</summary>
     public const string GenericCode = ErrorCode.Generic;
 
     /// <summary>用默认错误码与默认消息构造异常。</summary>
@@ -51,6 +51,6 @@ public class KeystoneException : Exception
         Code = code;
     }
 
-    /// <summary>Stable machine-readable error code from the <see cref="ErrorCode"/> catalog.</summary>
+    /// <summary>取自 <see cref="ErrorCode"/> 码表的稳定、机器可读错误码。</summary>
     public string Code { get; }
 }

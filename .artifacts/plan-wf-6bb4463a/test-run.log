@@ -1,0 +1,38 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Keystone.Core -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Core/bin/Debug/net10.0/Keystone.Core.dll
+  Keystone.Config -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Config/bin/Debug/net10.0/Keystone.Config.dll
+  Keystone.Runtime -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Runtime/bin/Debug/net10.0/Keystone.Runtime.dll
+  Keystone.Core.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Core.Tests/bin/Debug/net10.0/Keystone.Core.Tests.dll
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Core.Tests/bin/Debug/net10.0/Keystone.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+  Keystone.AI -> /Users/tovis/Projects/cordis-csharp/src/Keystone.AI/bin/Debug/net10.0/Keystone.AI.dll
+A total of 1 test files matched the specified pattern.
+  Keystone.Sdk -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Sdk/bin/Debug/net10.0/Keystone.Sdk.dll
+  Keystone.Hosting -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Hosting/bin/Debug/net10.0/Keystone.Hosting.dll
+  Keystone.Config.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/bin/Debug/net10.0/Keystone.Config.Tests.dll
+  Keystone.Runtime.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/bin/Debug/net10.0/Keystone.Runtime.Tests.dll
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/bin/Debug/net10.0/Keystone.Config.Tests.dll (.NETCoreApp,Version=v10.0)
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/bin/Debug/net10.0/Keystone.Runtime.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+A total of 1 test files matched the specified pattern.
+  Keystone.Sdk.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Sdk.Tests/bin/Debug/net10.0/Keystone.Sdk.Tests.dll
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Sdk.Tests/bin/Debug/net10.0/Keystone.Sdk.Tests.dll (.NETCoreApp,Version=v10.0)
+  Keystone.Hosting.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Hosting.Tests/bin/Debug/net10.0/Keystone.Hosting.Tests.dll
+A total of 1 test files matched the specified pattern.
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Hosting.Tests/bin/Debug/net10.0/Keystone.Hosting.Tests.dll (.NETCoreApp,Version=v10.0)
+  Keystone.AI.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.AI.Tests/bin/Debug/net10.0/Keystone.AI.Tests.dll
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.AI.Tests/bin/Debug/net10.0/Keystone.AI.Tests.dll (.NETCoreApp,Version=v10.0)
+
+Passed!  - Failed:     0, Passed:    30, Skipped:     0, Total:    30, Duration: 64 ms - Keystone.Core.Tests.dll (net10.0)
+A total of 1 test files matched the specified pattern.
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    19, Skipped:     0, Total:    19, Duration: 166 ms - Keystone.AI.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:    86, Skipped:     0, Total:    86, Duration: 606 ms - Keystone.Config.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:    35, Skipped:     0, Total:    35, Duration: 1 s - Keystone.Sdk.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:   206, Skipped:     0, Total:   206, Duration: 1 s - Keystone.Runtime.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:   124, Skipped:     0, Total:   124, Duration: 32 s - Keystone.Hosting.Tests.dll (net10.0)

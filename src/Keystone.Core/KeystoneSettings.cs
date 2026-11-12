@@ -3,7 +3,7 @@ using Microsoft.Extensions.Configuration;
 namespace Keystone.Core;
 
 /// <summary>
-/// Framework settings resolved from the <c>keystone</c> configuration section.
+/// 从 <c>keystone</c> 配置节解析出的框架设置。
 ///
 /// 编码纪律（禁止硬编码）：运行期可调值一律从这里取——配置缺失时用本类型内文档化的默认值兜底，
 /// 配置存在时以配置为准（见 ADR-0013）。业务代码不得内嵌魔法值。
@@ -11,19 +11,19 @@ namespace Keystone.Core;
 /// </summary>
 public sealed record KeystoneSettings
 {
-    /// <summary>Configuration section name that carries framework settings.</summary>
+    /// <summary>承载框架设置的配置节名称。</summary>
     public const string SectionName = "keystone";
 
-    /// <summary>How long a dependency-gated plugin waits for its declared services before failing.</summary>
+    /// <summary>依赖门控插件在判定失败前，等待其声明服务就绪的最长时间。</summary>
     public TimeSpan DependencyWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long a quiesce (graceful unload) waits for in-flight work before forcing disposal.</summary>
+    /// <summary>静默（优雅卸载）在强制释放前，等待在途工作收尾的最长时间。</summary>
     public TimeSpan QuiesceTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Bind framework settings from the <c>keystone</c> section. Missing section yields defaults;
-    /// malformed values throw (fail-fast at startup). Manual binding keeps the host AOT-safe
-    /// (doc 00 T9, rule 0 §5); the configuration-binder source generator is a later option.
+    /// 从 <c>keystone</c> 配置节绑定框架设置：节缺失时返回文档化默认值，
+    /// 值格式非法时抛出异常（启动期 fail-fast）。手工绑定保证宿主 AOT 安全
+    /// （doc 00 T9，规则 0 §5）；configuration-binder 源生成器留作后续选项。
     /// </summary>
     /// <param name="configuration">配置根（读取 keystone 节）。</param>
     /// <returns>绑定结果（节缺失时返回文档化默认值）。</returns>

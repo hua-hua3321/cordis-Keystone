@@ -1,0 +1,20 @@
+{
+  "kind": "baseline-report",
+  "schemaVersion": 1,
+  "buildSucceeded": true,
+  "buildWarnings": 0,
+  "testPassed": 500,
+  "testFailed": 0,
+  "testSkipped": 0,
+  "capturedAtUtc": "2026-11-12T04:06:18Z",
+  "evidence": [
+    "dotnet build cordis-csharp.slnx → Build succeeded. 0 Warning(s) 0 Error(s)（12 项目，exit=0）",
+    "dotnet test cordis-csharp.slnx → Passed! Failed:0, Passed:500, Skipped:0, Total:500（Core 30 / AI 19 / Config 86 / Sdk 35 / Runtime 206 / Hosting 124；日志 .artifacts/plan-wf-6bb4463a/test-run.log）"
+  ],
+  "baselineTag": "takeover/plan-wf-6bb4463a-baseline",
+  "notes": [
+    "任务点名的 tests/GenomeFactory.Host.Tests/GenomeFactory.Host.Tests.csproj 在本仓不存在（本仓为 Keystone.* 命名，recon §4-4 已记录）；基线改按仓内实际解决方案 cordis-csharp.slnx（6 个 src + 6 个测试工程，共 500 测试）执行 build/test。",
+    "对比上轮基线（.artifacts/plan-wf-4e69eba2，2026-11-12：499/500、1 既有失败 TraceSourceVisibilityTests）：本轮 500/500 全过、0 失败，该历史失败未复现，不劣于基线。",
+    "后续波次 verifyAfter compareAgainst=baseline 机器判定口径：buildSucceeded=true、buildWarnings<=0、testFailed<=1、testPassed>=499 即不劣于本快照。"
+  ]
+}

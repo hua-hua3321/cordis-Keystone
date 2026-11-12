@@ -1,0 +1,22 @@
+{
+  "kind": "baseline-report",
+  "schemaVersion": 1,
+  "buildSucceeded": true,
+  "buildWarnings": 0,
+  "testPassed": 499,
+  "testFailed": 1,
+  "testSkipped": 0,
+  "capturedAtUtc": "2026-11-12T03:26:00Z",
+  "evidence": [
+    "dotnet build cordis-csharp.slnx -> Build succeeded, 0 Warning(s), 0 Error(s) (2.15s)",
+    "dotnet test cordis-csharp.slnx --no-build -> Failed:1, Passed:499, Skipped:0, Total:500 (6 test assemblies: Core 30, AI 19, Config 86, Sdk 35, Runtime 205/206, Hosting 124)",
+    "唯一失败: Keystone.Runtime.Tests.TraceSourceVisibilityTests.StartTask_is_visible_to_ActivitySource_listeners — Assert.Single() Failure: The collection contained 2 items (tests/Keystone.Runtime.Tests/TraceSourceVisibilityTests.cs:33)"
+  ],
+  "baselineTag": "takeover/plan-wf-4e69eba2-baseline",
+  "notes": [
+    "任务点名的 tests/GenomeFactory.Host.Tests/GenomeFactory.Host.Tests.csproj 在主工作区不存在；仓内实际测试工程为 tests/Keystone.*.Tests（6 个），故对 cordis-csharp.slnx 整仓执行 build/test 作为基线。",
+    "仓库为 Keystone.* 命名（非 GenomeFactory.*），net10.0；工作区干净（仅未跟踪 .governance/.cache/）。",
+    "基线含 1 个既有测试失败（TraceSourceVisibilityTests），后续波次 compareAgainst=baseline 机器判定以此快照为界，不劣于基线（Failed<=1, Passed>=499, Warnings<=0）即过。",
+    "未修改任何源码；仅新建本报告文件。"
+  ]
+}
