@@ -328,16 +328,50 @@ _TR_ROW_BOUNDARY = re.compile(r"(?=<tr[ >])")
 
 
 def _is_line_per_row(path: Path) -> bool:
-    """写回目标是否为中央台账结构源（绝对路径判定；测试可 patch 常量注入）。"""
+    """写回目标是否按 `<tr>` 逐行序列化。
+
+    两个**并列**分支（TK-sharpautocode-0036 / DOC-105）：
+    1. 中央常量分支：目标 == `CENTRAL_ISSUES_SOURCE`（绝对路径；测试可 patch 注入）——
+       **无条件成立**，不依赖配置文件存在；
+    2. 配置分支：`<repo>/config/ledger.json` 的 `line_per_row` 为真 **且** 目标路径
+       == 该配置的 `source`。只作用这一条路径，不影响同仓其它 structured-html。
+    配置不可用（坏 JSON / 越界 / 部署态缺 `engines.lib`）⇒ 配置分支恒假并告警，
+    **绝不 raise**：否则一处坏配置会让全仓 `doc_edit` 写盘失败。
+    """
     try:
-        return Path(path).resolve() == CENTRAL_ISSUES_SOURCE.resolve()
+        target = Path(path).resolve()
     except OSError:
+        return False
+    try:
+        if target == CENTRAL_ISSUES_SOURCE.resolve():
+            return True
+    except OSError:
+        pass
+    try:
+        _root = str(Path(__file__).resolve().parents[2])
+        if _root not in sys.path:
+            sys.path.insert(0, _root)
+        from engines.lib import ledger_config
+        cfg = ledger_config.try_resolve_for_path(target)
+        if cfg is None or not cfg.line_per_row:
+            return False
+        return target == cfg.source.resolve()
+    except Exception:  # 部署态缺 engines.lib / 任何异常：保持旧行为
         return False
 
 
 def _serialize_line_per_row(text: str) -> str:
     """序列化文本 → 每条 `<tr>` 独占一行（其余字节不动）。"""
     return _TR_ROW_BOUNDARY.sub("\n", text)
+
+
+def serialize_line_per_row(text: str) -> str:
+    """公开入口：bootstrap 写源时也须逐行（`write_source` 不经 `write_doc`）。
+
+    TK-sharpautocode-0036：迁移若只在 `write_doc` 单点逐行，bootstrap 产物仍是
+    单行源，首个 `write_doc` 会因「旧单行 vs 新多行无 equal 段」产出全文件替换 diff。
+    """
+    return _serialize_line_per_row(text)
 
 
 def _normalize_row_whitespace(tree) -> None:

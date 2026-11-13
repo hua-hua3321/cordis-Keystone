@@ -7,3 +7,4 @@
 {"gate": "*", "pre_commit_sha": "53d7438ca09d26b98200f569ec1929c5fea9b126", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-10-21T23:49:45Z"}
 {"gate": "*", "pre_commit_sha": "acd3d93b85089723955988a944087bf95be583fb", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-10-22T12:21:23Z"}
 {"gate": "*", "pre_commit_sha": "d767d65cb67b540e71793b338b058d60f5b89a3b", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-10-22T16:17:52Z"}
+{"gate": "*", "pre_commit_sha": "223d2b0f7d110144abf7df21af0e319b29edded1", "reason": "SKIP_ALL_HOOKS=[REDACTED] 全量豁免", "ts": "2026-11-13T00:20:12Z"}

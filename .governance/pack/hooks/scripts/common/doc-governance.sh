@@ -61,7 +61,10 @@ fi
 echo "  → 文档治理检查（doc_governance --hook）..."
 cd "$REPO_ROOT"
 if [ -n "$CONFIG" ]; then
-    $PYTHON "$SCRIPT" --project-dir "$REPO_ROOT" --hook --config "$CONFIG" || {
+    # DOC-108 P1（TK-central-governance-0116）：--staged = pre-commit 形态——
+    # inbox_integrity 暂存腿与 creation_gate_naming（M2 层1 命名阻断只看
+    # staged 新增）的判据来源；本钩子只服务 pre-commit，恒传。
+    $PYTHON "$SCRIPT" --project-dir "$REPO_ROOT" --hook --staged --config "$CONFIG" || {
         echo "  ❌ 文档治理检查失败，提交被阻断。"
         exit 1
     }

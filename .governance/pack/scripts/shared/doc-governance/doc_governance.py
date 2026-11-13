@@ -50,11 +50,12 @@ import re
 import subprocess
 import sys
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 from urllib.parse import unquote
 
 from doc_governance_lib import (
+    FENCE_RE,
     MD_LINK_RE,
     DocIndex,
     Document,
@@ -69,6 +70,7 @@ from doc_governance_lib import (
     git_last_commit_days_ago_many,
     level_icon,
     load_config,
+    parse_document,
     resolve_link,
     scan_docs,
     write_document,
@@ -1212,6 +1214,29 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
     def _is_id_cell(cell: str) -> bool:
         return bool(id_re.match(cell) or collective_re.match(cell))
 
+    def _is_index_table(header: list[str]) -> bool:
+        """该 pipe 表是否为文档索引表。
+
+        三级判据（与 `_find_doc_index_table_anchor` 的选表口径对齐）：
+          ① `columns_overrides` 对该文件显式指定 → 是；
+          ② 表头可直接映射四核心列 → 是；
+          ③ 表头不可映射但**列数足以容纳四核心列**（`len(header) > max(cols)`）
+             → 仍按全局 `columns` 解析。这一条是必需的兼容：本项目索引表头
+             写作 `doc_id | 标题 | 状态 | 版本`——用「标题」列承载链接，表头
+             没有「链接」字样，②必然失败，只有兜底列序能与实际列位对上。
+
+        **反例（本判据要挡的）**：README 的「项 / 值」速览表（2 列）、
+        「域 / 说明 / 入口」导航表（3 列）。列数不足，兜底列序会把每一行都
+        判成"列数不足的文档行"，凡含本地 .md 链接即发 INDEX-ID-SUSPECT，
+        把导航表整表误报成可疑索引行。
+        """
+        if _columns_override_for(readme, cfg) is not None:
+            return True
+        if _header_column_mapping(header) is not None:
+            return True
+        base_cols = cfg.get("columns", {"doc_id": 0, "link": 1, "status": 2, "version": 3})
+        return len(header) > max(base_cols.values())
+
     def _local_links(cells: list[str]) -> list:
         # P1-2（复审）：只认本地 .md/.html 相对链接——外链/锚点属导航行
         ok_sfx = (".md", ".markdown", ".html")
@@ -1222,7 +1247,15 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
             and t.split("#")[0].rstrip("/").lower().endswith(ok_sfx)
         ]
 
-    def _emit(line_no: int, cells: list[str], cols: dict) -> None:
+    def _emit(line_no: int, cells: list[str], cols: dict,
+              is_index: bool = True) -> None:
+        # R2 N1 补完：表头无法映射四核心列且无 columns_overrides 的 pipe 表
+        # （README 的「项/值」速览表、「域/说明/入口」导航表等）不是文档索引表，
+        # 整表跳过——既不产出 rows，也不发 INDEX-ID-SUSPECT。此前靠全局
+        # `columns` 兜底解析，2-3 列的导航行一律被判"列数不足的文档行"，
+        # 凡含本地 .md 链接即报可疑，把导航表全部误报成可疑索引行。
+        if not is_index:
+            return
         if len(cells) <= max(cols.values()):
             # I-149③：列数不足的「像文档行」不得静默丢弃（含本地链接 → 报可疑）
             if _local_links(cells):
@@ -1262,7 +1295,10 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
         if table is None:
             return
         if table["cols"] is not None:
-            prev_cols = dict(table["cols"])
+            # 只有文档索引表的列序才可作 D-1 续行依据；导航表的兜底列序
+            # （4 列口径）若被记入 prev_cols，会让紧随其后的无分隔行组被误判
+            if table.get("is_index"):
+                prev_cols = dict(table["cols"])
         else:
             hdr = table["header"]
             cols = prev_cols
@@ -1289,24 +1325,28 @@ def _parse_index_rows(readme: Path, cfg: dict) -> tuple[list[dict], list[dict]]:
         if table is None:
             if is_sep:
                 continue
-            table = {"header": cells, "cols": None, "start_line": i}
+            table = {"header": cells, "cols": None, "is_index": None,
+                     "start_line": i}
             continue
         if table["cols"] is None:
             if is_sep:
                 table["cols"] = _columns_for(readme, cfg, table["header"])
+                table["is_index"] = _is_index_table(table["header"])
                 continue
             # 无分隔行：D-1 续行（「表头」本身是上一表的数据行）或普通无分隔表
             if (prev_cols is not None
                     and len(table["header"]) > max(prev_cols.values())
                     and _is_id_cell(table["header"][prev_cols["doc_id"]])):
                 table["cols"] = dict(prev_cols)
+                table["is_index"] = True  # 并入上一张文档索引表
                 _emit(table["start_line"], table["header"], prev_cols)
             else:
                 table["cols"] = _columns_for(readme, cfg, table["header"])
+                table["is_index"] = _is_index_table(table["header"])
         cols = table["cols"]
         if is_sep:
             continue
-        _emit(i, cells, cols)
+        _emit(i, cells, cols, table.get("is_index") is not False)
     _close_table()
     return rows, suspects
 
@@ -4744,6 +4784,508 @@ def check_inbox_integrity(index: DocIndex, config: dict,
     return findings
 
 
+# ══ DOC-108 P1（TK-central-governance-0116）：SSOT 写入协议两检查项 ══
+# 枚举/字段契约唯一实现点 = scripts/validate_frontmatter.py（审核确认要点：
+# 本文件不复读 lifecycle 枚举，只消费 frontmatter 值）。
+
+# M2 轻量层命名五模式（锚定形态防误伤；checks.creation_gate_naming.patterns 可覆盖）
+_DEFAULT_CREATE_GATE_PATTERNS = (
+    "^TEMP_",              # TEMP_*
+    "(^|[._-])DRAFT([._-]|$)",  # 含 DRAFT 词形（X_DRAFT.md / doc.DRAFT.md）
+    "^PLANNING_",          # PLANNING_*
+    "^EXPLORATION_",       # EXPLORATION_*
+    "_v[0-9]+\\.",         # *_v[0-9]*（api_v2.md 形态；锚定扩展名前防误伤日常词）
+)
+
+
+def _ssot_map(config: dict) -> dict | None:
+    """取归一化 ssot 段；段缺失 -> {}（no-op）；形态非法 -> None（fail-closed）。"""
+    raw = config.get("ssot")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    for k, v in raw.items():
+        if not isinstance(v, str):
+            return None
+        # posix 归一：去 ./ 与冗余斜杠，SSOT-DUAL 判定前单源形态
+        out[str(k)] = str(PurePosixPath(v)) if v else v
+    return out
+
+
+def check_ssot_check(index: DocIndex, config: dict,
+                     project_dir: Optional[Path] = None) -> list[Finding]:
+    """M1 真源登记表检查（DOC-108 §三 M1；config 门控 checks.ssot_check.enabled，缺省关）。
+
+    ssot 段形态：doc-governance.json 顶层 "ssot": {"<主题>": "<仓相对路径>"}。
+    红三条（§六 验收谓词）：
+      SSOT-DUAL    同一真源路径被 >=2 个主题键声明——「同主题两处声明」在 JSON
+                   map 下键唯一不可复现，机械可判定形态 = 同值多键（真源唯一性
+                   破坏）；判定前路径 posix 归一（./docs/a.md ≡ docs/a.md）。
+                   大小写策略：按登记串原样比较（macOS/Windows 文件系统大小写
+                   不敏感但 git 敏感，不做 casefold——README 同步注记）。
+      SSOT-MISSING 登记路径不存在（相对项目根）。
+      SSOT-ORPHAN  扫描面内 frontmatter lifecycle:living 的文档未出现在任一登记
+                   值中、且未声明 topic_relation: supersedes（孤儿）。
+    SSOT-CONFIG   ssot 段形态非法 -> ERROR（fail-closed，静默绿等于闸空转）。
+    """
+    findings: list[Finding] = []
+    ssot = _ssot_map(config)
+    if ssot is None:
+        findings.append(Finding(
+            level="ERROR", code="SSOT-CONFIG", doc_rel="doc-governance.json",
+            line=0,
+            message="ssot 段形态非法（须为主题->路径字符串的映射；fail-closed）",
+            fix_hint='修成 {"architecture": "docs/40_01_架构设计.md"} 形态'))
+        return findings
+    if not ssot:
+        return findings  # 未启用 M1：no-op，不凭空报红
+    root = Path(project_dir) if project_dir else Path(".")
+
+    # SSOT-DUAL：归一后同值多键
+    by_value: dict[str, list[str]] = {}
+    for topic, rel in ssot.items():
+        by_value.setdefault(rel, []).append(str(topic))
+    for rel, topics in sorted(by_value.items()):
+        if len(topics) > 1:
+            findings.append(Finding(
+                level="ERROR", code="SSOT-DUAL", doc_rel=rel, line=0,
+                message=(f"同一路径被 {len(topics)} 个主题声明为真源"
+                         f"（{', '.join(topics)}）——真源唯一性破坏"),
+                fix_hint="一文档只认领一个主题；确属多主题共源时拆分或合并主题键"))
+
+    # SSOT-MISSING：登记路径不存在
+    for topic, rel in sorted(ssot.items()):
+        if not (root / rel).exists():
+            findings.append(Finding(
+                level="ERROR", code="SSOT-MISSING", doc_rel=rel, line=0,
+                message=f"主题 {topic!r} 登记的真源路径不存在：{rel}",
+                fix_hint="修正路径或先创建真源文档再登记"))
+
+    # SSOT-ORPHAN：living 未登记且无 supersedes 声明
+    registered = set(ssot.values())
+    for doc in index.docs:
+        fm = doc.frontmatter or {}
+        if str(fm.get("lifecycle", "")) != "living":
+            continue
+        rel = doc.rel_path.replace("\\", "/")
+        # P2-2 清偿（收口审核）：豁免须查值——仅当 topic_relation 以
+        # supersedes 开头才走取代流程豁免；有键无值/值形态不符照判孤儿。
+        if rel in registered or str(fm.get("topic_relation", "")).startswith("supersedes"):
+            continue
+        findings.append(Finding(
+            level="ERROR", code="SSOT-ORPHAN", doc_rel=rel,
+            line=doc.fm_start or 1,
+            message=("lifecycle:living 文档未登记任何 ssot 主题且未声明 "
+                     "topic_relation: supersedes（孤儿活真相）"),
+            fix_hint=("在 doc-governance.json ssot 段认领主题，或声明 supersedes "
+                      "走取代流程（DOC-108 M2 第3层）")))
+    return findings
+
+
+def check_creation_gate_naming(index: DocIndex, config: dict,
+                               project_dir: Optional[Path] = None,
+                               staged: bool = False,
+                               base: Optional[str] = None) -> list[Finding]:
+    """M2 轻量层：新文档创建门禁·命名阻断（DOC-108 §三 M2 第1层）。
+
+    只对 **staged 新增**（git diff --cached --diff-filter=A）的 .md 生效——
+    「48 小时过期物禁入 git」：工作树草稿与存量不追溯。通道复用 inbox_integrity
+    同款 --staged/--base CLI 形态（signature "inbox"），不自造钩子通道。
+    patterns 由 checks.creation_gate_naming.patterns 覆盖；缺省五模式锚定正则。
+    """
+    del index, base  # 命名判据只看暂存增量；base 预留与 inbox 同形
+    if not staged:
+        return []
+    root = _repo_root_of(Path(project_dir) if project_dir else Path("."))
+    text = _git_text(root, "diff", "--cached", "--name-only",
+                     "--diff-filter=A", "--", "*.md")
+    if text is None:
+        return []  # 非 git 上下文：无暂存面可判，no-op
+    gate_cfg = (config.get("checks", {}).get("creation_gate_naming", {}) or {})
+    patterns = gate_cfg.get("patterns")
+    pre_findings: list[Finding] = []
+    if patterns is not None:
+        if not isinstance(patterns, list) or not all(isinstance(x, str) for x in patterns):
+            return [Finding(
+                level="ERROR", code="CREATE-GATE-CONFIG",
+                doc_rel="doc-governance.json", line=0,
+                message=(f"creation_gate_naming.patterns 须为正则字符串列表"
+                         f"（got {type(patterns).__name__}；fail-closed）"),
+                fix_hint="修正 patterns 形态，或删除该键回落内建五模式")]
+        if not patterns:
+            pre_findings.append(Finding(
+                level="WARNING", code="CREATE-GATE-CONFIG",
+                doc_rel="doc-governance.json", line=0,
+                message=("creation_gate_naming.patterns 为空列表——静默零匹配"
+                         "等于闸空转，回落内建五模式（具名提示）"),
+                fix_hint="删空列表用内建五模式，或填合法锚定正则"))
+    else:
+        patterns = list(_DEFAULT_CREATE_GATE_PATTERNS)
+    compiled = []
+    for pat in patterns:
+        try:
+            compiled.append(re.compile(pat))
+        except re.error:
+            return [Finding(
+                level="ERROR", code="CREATE-GATE-CONFIG",
+                doc_rel="doc-governance.json", line=0,
+                message=f"creation_gate_naming.patterns 含非法正则：{pat!r}（fail-closed）",
+                fix_hint="修正 patterns 为合法锚定正则列表")]
+    findings: list[Finding] = pre_findings
+    for line in text.splitlines():
+        rel = line.strip().replace("\\", "/")
+        if not rel.lower().endswith(".md"):
+            continue
+        name = rel.rsplit("/", 1)[-1]
+        hit = next((pat for pat in compiled if pat.search(name)), None)
+        if hit is not None:
+            findings.append(Finding(
+                level="ERROR", code="CREATE-GATE-NAMING", doc_rel=rel, line=0,
+                message=(f"新增文档命名命中草稿模式 {hit.pattern!r}"
+                         f"——48 小时过期物禁入 git（DOC-108 M2 轻量层）"),
+                fix_hint="决策留 git 历史、草稿不落盘；确需过程稿放本地/会话内消费"))
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════
+# DOC-108 P2（TK-central-governance-0118 工单2/3/4）：M4 stale_protocol +
+# M5 covers_drift + M4 补源 process_ttl_expired（M6 第三计数上游）
+# ═══════════════════════════════════════════════════════════
+
+# stale 声明块（DOC-108 §三 M4 形态）：
+#   <!-- stale: 原因一句话 | 指向: #锚点或路径[#锚] | date: YYYY-MM-DD -->
+# 解析容错（审核 P2-④）：字段序自由 / 全角竖线｜ / 全角冒号：/ 声明块内多行。
+_STALE_DECL_RE = re.compile(r"<!--\s*stale\s*[:：](.*?)-->", re.S)
+_STALE_FIELD_RE = re.compile(r"^(stale|指向|date)\s*[:：]", re.I | re.S)
+_APPENDIX_HEAD_RE = re.compile(r"^\s*#{1,6}\s*附录\s*[:：]?\s*变更记录")
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def _fence_line_set(lines: list) -> set:
+    """代码围栏行号集合（1-based）——围栏内的声明块/附录不算实体。"""
+    out: set = set()
+    in_fence = False
+    for i, ln in enumerate(lines, start=1):
+        if FENCE_RE.match(ln):
+            in_fence = not in_fence
+            out.add(i)
+            continue
+        if in_fence:
+            out.add(i)
+    return out
+
+
+def _target_resolves(target: str, root: Path, host_doc: Document) -> bool:
+    """指向目标存在性：#锚点（本文档）/ 路径[#锚点]（仓库相对路径）。"""
+    t = target.strip()
+    if not t:
+        return False
+    if t.startswith("#"):
+        anc = t[1:]
+        if not anc:
+            return False
+        anchors = {a for a, _ in extract_heading_anchors(host_doc)}
+        anchors |= {a for a, _ in extract_anchors(host_doc)}
+        return anc in anchors
+    path_part, _, anc = t.partition("#")
+    fp = (root / path_part)
+    if not fp.is_file():
+        return False
+    if anc:
+        try:
+            target_doc = parse_document(fp, root)
+        except Exception:
+            return False
+        anchors = {a for a, _ in extract_heading_anchors(target_doc)}
+        anchors |= {a for a, _ in extract_anchors(target_doc)}
+        return anc in anchors
+    return True
+
+
+def check_stale_protocol(index: DocIndex, config: dict,
+                         project_dir: Optional[Path] = None) -> list[Finding]:
+    """M4 过时标记与回链协议（DOC-108 §三 M4；config 门控缺省关）。
+
+    红两条（§六 验收谓词）：
+      STALE-ORPHAN            stale 声明块指向目标（#锚点/路径）不存在——无主过时标记。
+      STALE-APPENDIX-OVERFLOW 「## 附录：变更记录」列表项数 > appendix_max
+                              （默认 10，FIFO 提示就地改写正文并清附录；检查器只报不改写）。
+    边界（宁可少管）：lifecycle=decision 整文豁免——决策翻转走 R10 ADR supersede
+    双向链；status=deprecated（归档面）不扫；围栏内文本不算实体。
+    附录计数口径 = 附录标题下列表项（-/*/+ 或有序项），非物理行数（审核 P2-③）。
+    """
+    cfg = (config.get("checks", {}).get("stale_protocol", {}) or {})
+    if not cfg.get("enabled", False):
+        return []
+    appendix_max = int(cfg.get("appendix_max", 10))
+    root = Path(project_dir) if project_dir else Path(".")
+    findings: list[Finding] = []
+    for doc in index.docs:
+        if doc.status == "deprecated":
+            continue
+        fm = doc.frontmatter or {}
+        if str(fm.get("lifecycle", "")) == "decision":
+            continue
+        body = doc.body if doc.body else doc.raw
+        offset = doc.body_line_offset if doc.fm_end else 0
+        lines = body.split("\n")
+        fences = _fence_line_set(lines)
+        # ① stale 声明块指向存在性
+        for m in _STALE_DECL_RE.finditer(body):
+            start_line = body.count("\n", 0, m.start()) + 1
+            if start_line in fences:
+                continue
+            fields: dict = {}
+            ok = True
+            # 首段 = 裸原因（「stale:」前缀已被 _STALE_DECL_RE 消费），
+            # 其余段必须带键（指向/date）；键段序自由。
+            segs = [s.strip() for s in re.split(r"[|｜]", m.group(1)) if s.strip()]
+            if not segs:
+                continue
+            fields["stale"] = segs[0]
+            for token in segs[1:]:
+                fm_ = _STALE_FIELD_RE.match(token)
+                if not fm_:
+                    ok = False
+                    break
+                fields[fm_.group(1).lower()] = token[fm_.end():].strip()
+            if not ok or "指向" not in fields:
+                continue  # 形态不完整：宁少管
+            if _target_resolves(fields["指向"], root, doc):
+                continue
+            findings.append(Finding(
+                level="ERROR", code="STALE-ORPHAN",
+                doc_rel=doc.rel_path, line=offset + start_line,
+                message=(f"stale 声明指向目标不存在：{fields['指向']!r}"
+                         "（无主过时标记；DOC-108 M4）"),
+                fix_hint="补指向目标（锚点/路径），或更新/删除该 stale 声明块"))
+        # ② 附录封顶（FIFO：满则就地改写正文并清附录，历史由 git 承载）
+        in_app = False
+        count = 0
+        appendix_line = 0
+        for i, ln in enumerate(lines, start=1):
+            if i in fences:
+                continue
+            if re.match(r"^\s*#{1,6}\s+", ln):
+                in_app = bool(_APPENDIX_HEAD_RE.match(ln))
+                if in_app:
+                    count = 0
+                    appendix_line = i
+                continue
+            if in_app and _LIST_ITEM_RE.match(ln):
+                count += 1
+        if count > appendix_max:
+            findings.append(Finding(
+                level="ERROR", code="STALE-APPENDIX-OVERFLOW",
+                doc_rel=doc.rel_path, line=offset + appendix_line,
+                message=(f"变更附录 {count} 条 > 封顶 {appendix_max}"
+                         "（附录是回链缓冲不是第二份历史账本；DOC-108 M4）"),
+                fix_hint="就地改写正文并清附录（FIFO）；历史由 git 承载"))
+    return findings
+
+
+
+
+# ── M5 covers_drift（DOC-108 §三 M5）────────────────────────────
+# 覆盖面漂移：covers 路径末次提交晚于文档末次提交 ⇒ 文档落后（提醒非阻断，
+# 审核 P2-②：WARNING 非阻断、任何面可跑；方案分级「轻量=提醒」）。
+# 性能选型（本批实测：单次全量 log 63ms vs 逐路径 0.42s/30 路径）＝单次
+# git log --name-only 建路径→末次提交秒映射，只对 covers 声明路径查表。
+# cap 缺 ts 一律 INFO SKIP 不当极旧假 stale（审核 P2-①；无 cap 全史先例
+# doc_governance_lib.git_last_commit_days_ago_many——大仓全史成本不可控故设 cap）。
+def _git_last_commit_map(root: Path, cap: int = 4000) -> "tuple[dict | None, bool]":
+    """仓库相对路径→末次提交 epoch 秒；(None, False)＝非 git 上下文。"""
+    text = _git_text(root, "log", f"--max-count={cap}",
+                     "--format=%ct", "--name-only")
+    if text is None:
+        return None, False
+    # 输出形态：每提交 = 「ts 空行 文件若干」块（--format 与 --name-only 以空行
+    # 相隔）。ts 判据 = 「全数字行且下一行为空行」——纯全局 isdigit 会把纯数字
+    # 文件名（如根目录 "123"）误判成提交时间戳（合流路清偿 A），故带后瞻。
+    lines = text.splitlines()
+    latest: dict = {}
+    n_commits = 0
+    current = None
+    for i, raw in enumerate(lines):
+        ln = raw.strip().replace("\\", "/")
+        if not ln:
+            continue
+        nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if ln.isdigit() and nxt == "":
+            current = int(ln)
+            n_commits += 1
+        elif current is not None and ln not in latest:
+            latest[ln] = current
+    return latest, n_commits >= cap
+
+
+def _covers_items(v) -> list:
+    """covers 字段归一：字符串或字符串列表（SCHEMA §二 两形态均合法）。"""
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return [str(x).strip() for x in v if str(x).strip()]
+    s = str(v).strip()
+    return [s] if s else []
+
+
+def _norm_rel(rel: str) -> str:
+    return rel.replace("\\", "/").removeprefix("./")
+
+
+def check_covers_drift(index: DocIndex, config: dict,
+                       project_dir: Optional[Path] = None) -> list[Finding]:
+    """M5 代码-文档新鲜度联动（DOC-108 §三 M5；config 门控缺省关，WARNING 提醒）。
+
+      COVERS-STALE   covers 路径末次提交 > 文档末次提交（文档落后，提醒）。
+      COVERS-IGNORED covers-ignore 显式登记命中（豁免必须显式可见，禁默默跳过）。
+      COVERS-CAP     提交史超 cap、covers 路径无时间戳——INFO 跳过不假报。
+      COVERS-SKIP    非 git 上下文——检查整体跳过。
+    豁免登记：checks.covers_drift.covers_ignore（配置）或 frontmatter
+    covers_ignore（文档级），两形态均须显式登记。
+    边界：叠加在 stale_docs（纯 date）之上，不替换（方案 §四）。
+    """
+    cfg = (config.get("checks", {}).get("covers_drift", {}) or {})
+    if not cfg.get("enabled", False):
+        return []
+    root = Path(project_dir) if project_dir else Path(".")
+    repo = _repo_root_of(root)
+    gmap, capped = _git_last_commit_map(repo)
+    if gmap is None:
+        return [Finding(
+            level="INFO", code="COVERS-SKIP", doc_rel="covers_drift", line=0,
+            message="非 git 上下文：covers_drift 无提交谱系可判，整体跳过")]
+    cfg_ignore = {_norm_rel(x) for x in _covers_items(cfg.get("covers_ignore"))}
+    findings: list[Finding] = []
+    for doc in index.docs:
+        if doc.status == "deprecated":
+            continue
+        fm = doc.frontmatter or {}
+        items = _covers_items(fm.get("covers"))
+        if not items:
+            continue
+        fm_ignore = {_norm_rel(x) for x in _covers_items(fm.get("covers_ignore"))}
+        doc_ts = gmap.get(_norm_rel(doc.rel_path))
+        ignored: list = []
+        for raw in items:
+            rel = _norm_rel(raw)
+            if rel in cfg_ignore or rel in fm_ignore:
+                ignored.append(rel)
+                continue
+            cov_ts = gmap.get(rel)
+            if cov_ts is None:
+                # 路径无提交史（新增未提交）不构成「代码比文档新」；cap 截断
+                # 造成的缺 ts 统一走 COVERS-CAP（宁少管，不当极旧假 stale）。
+                if capped:
+                    findings.append(Finding(
+                        level="INFO", code="COVERS-CAP", doc_rel=doc.rel_path,
+                        line=0,
+                        message=(f"covers 路径 {rel!r} 在提交史 cap 内无时间戳"
+                                 "——跳过不判（防极旧假 stale）")))
+                continue
+            if doc_ts is None:
+                continue  # 文档本身未提交过（新文档视为最新）
+            if cov_ts > doc_ts:
+                findings.append(Finding(
+                    level="WARNING", code="COVERS-STALE", doc_rel=doc.rel_path,
+                    line=doc.fm_start or 1,
+                    message=(f"covers 路径 {rel!r} 的末次提交晚于本文档——"
+                             "文档落后于覆盖面（DOC-108 M5 提醒）"),
+                    fix_hint="复审覆盖面并更新本文档，或在 covers_ignore 显式登记豁免"))
+        if ignored:
+            findings.append(Finding(
+                level="INFO", code="COVERS-IGNORED", doc_rel=doc.rel_path,
+                line=doc.fm_start or 1,
+                message=(f"covers-ignore 显式豁免 {len(ignored)} 路径："
+                         f"{', '.join(sorted(ignored))}")))
+    return findings
+
+
+# ── M4 补源：process 过期未归档（M6 第三计数上游；审核 P1-2）────────
+def check_process_ttl_expired(index: DocIndex, config: dict) -> list[Finding]:
+    """lifecycle=process 且 ttl 已过期且不在归档目录 → WARNING（提醒归档）。
+
+    ttl 语义：日期形态 YYYY-MM-DD（与 SCHEMA §二 process-ttl 伴生键对齐）；
+    非日期形态宁少管不判。归档目录 = doc_placement.archive_dirs（缺省
+    90_归档/archive）。code=PROCESS-TTL-EXPIRED。
+    """
+    cfg = (config.get("checks", {}).get("process_ttl_expired", {}) or {})
+    if not cfg.get("enabled", False):
+        return []
+    from datetime import date as _date
+    archive_dirs = {d.strip("/") for d in (config.get("doc_placement", {})
+                    .get("archive_dirs", ["90_归档", "archive"]))}
+    today = _date.today()
+    findings: list[Finding] = []
+    for doc in index.docs:
+        fm = doc.frontmatter or {}
+        if str(fm.get("lifecycle", "")) != "process":
+            continue
+        if any(part in archive_dirs for part in
+               _norm_rel(doc.rel_path).split("/")[:-1] or ()):
+            continue
+        ttl = str(fm.get("ttl", "")).strip()
+        try:
+            ttl_date = _date.fromisoformat(ttl)
+        except ValueError:
+            continue  # 非日期形态：宁少管
+        if ttl_date < today:
+            findings.append(Finding(
+                level="WARNING", code="PROCESS-TTL-EXPIRED",
+                doc_rel=doc.rel_path, line=doc.fm_start or 1,
+                message=(f"process 文档 ttl 已过期（{ttl}）且未归档"
+                         "（DOC-108 M2 第2层 / DOC-GOV-001 §四）"),
+                fix_hint="完成任务后移入 90_归档，或更新 ttl"))
+    return findings
+
+
+# ── M6 健康度四计数单一事实源（审核 P1-2/P2-⑤：lib 侧单一实现，M4/M5/M6/stats
+# 同一实现，禁 stdout 解析）─────────────────────────────────────
+def count_doc_health(index: DocIndex, config: dict,
+                     project_dir: Optional[Path] = None) -> dict:
+    """文档健康度四计数（DOC-108 §三 M6）：
+
+      orphan_living    孤儿 living 真源数（SSOT-ORPHAN；ssot 段未登记全项目=0）
+      stale_open       stale 声明未清数（STALE-ORPHAN）
+      process_expired  过期未归档 process 文档数（PROCESS-TTL-EXPIRED）
+      covers_stale     covers 落后数（COVERS-STALE；非 git=None 不造假数）
+
+    无视 checks.enabled 门控直调各检查器（计数面与闸面分离：月报要的是全量
+    现态，不受项目闸配置影响）；返回 dict 供 stats/月报消费。
+    """
+    root = Path(project_dir) if project_dir else Path(".")
+    # 计数面无视 checks.enabled 门控：深拷贝配置强制启用四检查
+    # （月报要的是全量现态，不受项目闸配置影响；不改传入 config）
+    forced = dict(config)
+    forced["checks"] = dict(config.get("checks", {}))
+    for name in ("ssot_check", "stale_protocol", "process_ttl_expired",
+                 "covers_drift"):
+        base = forced["checks"].get(name)
+        base = dict(base) if isinstance(base, dict) else {}
+        base["enabled"] = True
+        forced["checks"][name] = base
+    orphan = sum(1 for f in check_ssot_check(index, forced, root)
+                 if f.code == "SSOT-ORPHAN")
+    stale_open = sum(1 for f in check_stale_protocol(index, forced, root)
+                     if f.code == "STALE-ORPHAN")
+    process_expired = len(check_process_ttl_expired(index, forced))
+    covers_findings = check_covers_drift(index, forced, root)
+    covers_stale = (sum(1 for f in covers_findings if f.code == "COVERS-STALE")
+                    if covers_findings is not None else None)
+    if covers_findings and any(f.code == "COVERS-SKIP" for f in covers_findings):
+        covers_stale = None
+    return {
+        "orphan_living": orphan,
+        "stale_open": stale_open,
+        "process_expired": process_expired,
+        "covers_stale": covers_stale,
+    }
+
+
+
+
 ALL_CHECKS: list[tuple[str, str, Any]] = [
     ("frontmatter_present", "FM", check_frontmatter_present),
     ("frontmatter_fields", "FM", check_frontmatter_fields),
@@ -4775,6 +5317,15 @@ ALL_CHECKS: list[tuple[str, str, Any]] = [
     # 缺省不 enabled（多数项目无收件箱面）；由 --check inbox_integrity 显式跑
     # （verify 的 plan-structure 步已挂），或项目配置 checks.inbox_integrity.enabled。
     ("inbox_integrity", "INBOX", check_inbox_integrity),
+    # DOC-108 P1（TK-central-governance-0116）：SSOT 写入协议两检查项；
+    # 缺省不 enabled（config 门控默认关），项目配置显式开启（试点=central-governance）。
+    ("ssot_check", "SSOT", check_ssot_check),
+    ("creation_gate_naming", "GATE", check_creation_gate_naming),
+    # DOC-108 P2（TK-central-governance-0118）：M4/M5 三检查；
+    # 缺省不 enabled（config 门控默认关），试点=central-governance。
+    ("stale_protocol", "STALE", check_stale_protocol),
+    ("covers_drift", "COVERS", check_covers_drift),
+    ("process_ttl_expired", "TTL", check_process_ttl_expired),
 ]
 
 # P1-4（DOC-090 / TK-0097）：检查器签名注册表——分派链从硬编码 if/elif 改为数据。
@@ -4794,6 +5345,11 @@ CHECK_SIGNATURES: dict[str, str] = {
     "plan_doc_structure": "project",
     "plan_doc_hierarchy": "project",
     "inbox_integrity": "inbox",
+    "ssot_check": "project",
+    "creation_gate_naming": "inbox",
+    "stale_protocol": "project",
+    "covers_drift": "project",
+    "process_ttl_expired": "plain",
 }
 
 

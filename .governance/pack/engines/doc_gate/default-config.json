@@ -50,6 +50,10 @@
         "active"
       ],
       [
+        "docs/25_调研报告/",
+        "reference"
+      ],
+      [
         "docs/",
         "active"
       ],
@@ -201,6 +205,28 @@
       "enabled": false,
       "severity": "ERROR",
       "_comment": "TK-0072/TK-0073：收件箱完整性（重复 ID/归档复活/认领态回退）。缺省关（多数项目无 governance/inbox/ 面）；中央库经 verify 的 plan-structure 步 --check inbox_integrity 显式跑）"
+    },
+    "ssot_check": {
+      "enabled": false
+    },
+    "creation_gate_naming": {
+      "enabled": false
+    },
+    "stale_protocol": {
+      "enabled": false,
+      "severity": "ERROR",
+      "_comment": "DOC-108 P2（TK-central-governance-0118）M4 过时标记与回链协议：STALE-ORPHAN（stale 声明指向不存在）+ STALE-APPENDIX-OVERFLOW（附录超封顶，appendix_max 默认 10 FIFO）；lifecycle=decision 豁免（决策翻转归 R10 ADR 链）；缺省关"
+    },
+    "covers_drift": {
+      "enabled": false,
+      "severity": "WARNING",
+      "covers_ignore": [],
+      "_comment": "DOC-108 P2（TK-central-governance-0118）M5 代码-文档新鲜度联动：covers 路径末次提交晚于文档末次提交 → COVERS-STALE（WARNING 提醒非阻断，任何面可跑）；covers-ignore 显式登记豁免（配置或 frontmatter，命中输出 COVERS-IGNORED 禁默默跳过）；提交史 cap 缺 ts 走 COVERS-CAP 不假报；缺省关"
+    },
+    "process_ttl_expired": {
+      "enabled": false,
+      "severity": "WARNING",
+      "_comment": "DOC-108 P2（TK-central-governance-0118）M4 补源/M6 第三计数上游：lifecycle=process 且 ttl 已过期且不在归档目录 → PROCESS-TTL-EXPIRED（WARNING 提醒归档）；ttl 非日期形态宁少管不判；缺省关"
     }
   },
   "health": {

@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.117",
-  "created": "2026-10-22T16:17:42Z",
+  "pack_version": "0.2.138",
+  "created": "2026-11-13T00:18:13Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -198,13 +198,18 @@
     },
     {
       "path": "hooks/scripts/common/doc-governance.sh",
-      "sha256": "afcdda04ebd9aaea6d27dcea03da2b1b0d3fce7c042d5028e8b294f5e5201d70",
-      "size": 3678
+      "sha256": "e0e5d30f97ec51e582f3cc158337b0231608ae57796307bbe979e8ad5fe7661f",
+      "size": 3940
     },
     {
       "path": "hooks/scripts/common/filter_added_diagnostics.py",
       "sha256": "6c8e0eded29fce6530434ec2c90b0a25dc905ebed66d36f9c26466d15191ac74",
       "size": 4181
+    },
+    {
+      "path": "hooks/scripts/common/issues-render-gate.sh",
+      "sha256": "642ad2b5eb3388505b10a739b80ec65a11ff79e29cffc77d0f5fc3a1ee98ae97",
+      "size": 1493
     },
     {
       "path": "hooks/scripts/common/ledger-triggers.sh",
@@ -225,6 +230,11 @@
       "path": "hooks/scripts/common/r25-staged-refs.sh",
       "sha256": "d04c7d71f995c8b5bfaa081962627acb70c9f99ad9d296d1269b5d46093ff179",
       "size": 1681
+    },
+    {
+      "path": "hooks/scripts/common/record-trigger-queue.sh",
+      "sha256": "df2c248239956b039fdf739ea2194b7a66f6d37797ef0630ceaabdc3429f66d4",
+      "size": 1238
     },
     {
       "path": "hooks/scripts/common/secret-scan.sh",
@@ -308,18 +318,18 @@
     },
     {
       "path": "scripts/shared/doc-governance/README.md",
-      "sha256": "615e5c88cc95c22eea92eb036cc1cd831ef3eb245673a8d6adb5a4ab257fa7c6",
-      "size": 20468
+      "sha256": "6a03894333c2efc5775225c8987285c097d668e2148c664814ac781e9ce7d21d",
+      "size": 25065
     },
     {
       "path": "scripts/shared/doc-governance/config.tier-full.json",
-      "sha256": "2f27988c1681c9cb2b75fa78b46bd12390b5a897d4bf8267232bd60be56327fc",
-      "size": 4959
+      "sha256": "495a7f3cfe2aca6ec7b2cf5c498c7bd9db27d91c3779605929eeed0b0bc899f9",
+      "size": 5029
     },
     {
       "path": "scripts/shared/doc-governance/config.tier-light.json",
-      "sha256": "4454e48f64eeaabb0f0abc1c454b7a9f116c459d535d8f92d0c82de7314be3be",
-      "size": 4696
+      "sha256": "b4d415f606929f8a3a798e3f32a660d4f3018a6110651742e8ca2515f4bdc9cd",
+      "size": 4766
     },
     {
       "path": "scripts/shared/doc-governance/cron-daily.sh",
@@ -333,13 +343,13 @@
     },
     {
       "path": "scripts/shared/doc-governance/default-config.json",
-      "sha256": "34d7512178c0ab98c0042fd2078d876b678c46d13531af014eb854929145e6e5",
-      "size": 6528
+      "sha256": "e5dc4febeda002b2563548c5416f4b001b9761e4b0626fc572c67e1d5e00b8ed",
+      "size": 7908
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance.py",
-      "sha256": "88ed88cb06d5c322b182543e8af96a61bad524a80b82bcdccc247858c2570ba2",
-      "size": 257386
+      "sha256": "3110a8e0a88936ad9175897c4c306db5d4c49b7617e9694c05308a88d988d506",
+      "size": 285670
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance_lib.py",
@@ -463,8 +473,8 @@
     },
     {
       "path": "engines/doc_gate/default-config.json",
-      "sha256": "34d7512178c0ab98c0042fd2078d876b678c46d13531af014eb854929145e6e5",
-      "size": 6528
+      "sha256": "e5dc4febeda002b2563548c5416f4b001b9761e4b0626fc572c67e1d5e00b8ed",
+      "size": 7908
     },
     {
       "path": "engines/doc_gate/doc_edit.py",
@@ -488,8 +498,8 @@
     },
     {
       "path": "engines/doc_gate/html_doc_lib.py",
-      "sha256": "771b757cef00e57ba8dc828bf7c6c8e28665d801719ba900a41952770534c721",
-      "size": 18340
+      "sha256": "d0f6cb8992671fb837115d840afe318c8d6bdf4545cd711853cb1004504ecd4b",
+      "size": 19871
     },
     {
       "path": "engines/doc_gate/md_to_html.py",
@@ -535,6 +545,11 @@
       "path": "engines/lib/ledger.py",
       "sha256": "1dec55c338175a088dfb87c5eb066fdd0f04a72bf805abe68fe423d8328171db",
       "size": 20443
+    },
+    {
+      "path": "engines/lib/ledger_config.py",
+      "sha256": "7cbc56c6784fd0a0183e86ce9815b6b07e476e5cb1174cdce44af1d65105f418",
+      "size": 17966
     },
     {
       "path": "engines/lib/lib_scan.py",
@@ -727,11 +742,26 @@
       "size": 13569
     },
     {
+      "path": "scripts/trigger_queue.py",
+      "sha256": "979ebfc4dc1cd59a87bcbc5c50e0cb493b1dc48db1fc932fc96f8b51e4556d9f",
+      "size": 10012
+    },
+    {
+      "path": "scripts/trigger_queue_hook.py",
+      "sha256": "ef5d769f8113b68b3c59a2a9a158897a782ed9aa7090d19ba1792f0aa93f94ed",
+      "size": 3139
+    },
+    {
+      "path": "governance/trigger-map.json",
+      "sha256": "5210ef7976a3ee4a21b0df15383fb6dc44266229a01c4a9196d5e85863735ee6",
+      "size": 1453
+    },
+    {
       "path": "scripts/utils.py",
       "sha256": "66d2aec9e137b46e6b8e74e0bd7f316039f8e225d73ae6d95e2b839f3009447e",
       "size": 32212
     }
   ],
-  "content_fingerprint": "bf8235491348ef113c262e557876f77eeef34fd8483162076f8233b534d8dc06",
-  "signature": "9154f9fa86857e412471ebc47ae53297e77b729beaa500ac04059c7e9f99bbf1"
+  "content_fingerprint": "d35495f17072578f6274d751650cddab1be54245f8ea9c1b58a19503618ea023",
+  "signature": "a8b4b54b8b4d638a8b41fe953a2f35632d65247c5a52f30114a3a9a7df4aa516"
 }

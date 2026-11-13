@@ -1,0 +1,23 @@
+{
+  "_comment": "DOC-064 触发映射：检查器/缺陷族 → 候选规则 cid。生长义务（R21 模式）：新检查器/缺陷族出生时必须声明 enforces_rule（JSON 字段）并登记本表；未登记不得进 ALL_CHECKS/家族规格。未映射则 record_if_mapped 不写账。证据仍须真实。",
+  "family_fanout": {
+    "markdown-section-terminator": "C222"
+  },
+  "check-doc-consistency": {
+    "range-declaration": "C207"
+  },
+  "_growth": {
+    "rule": "检查器出生即登记映射（enforces_rule）",
+    "checklist": [
+      "新检查器/缺陷族的源码或规格文件含 enforces_rule 字段（候选 C-ID 或正式 R/D/T/P/G-ID）",
+      "governance/trigger-map.json 增加对应条目",
+      "tests 带映射命中/未映射两例"
+    ],
+    "enforcement": "scripts/check-apply-contract 同族的 capability-wiring 或 doc 闸可后续挂；当前靠 REVIEW 清单 + R21"
+  },
+  "pre-commit-hook": {
+    "check-apply-contract": "C218",
+    "check-agents-preservation": "C222"
+  },
+  "_pre-commit-hook_note": "2026-10-27 接线映射（DOC-109 切片三生效后首批，语义逐一核对非凑数）：check-apply-contract=跨仓写盘通道安全契约闸，执法面与 C218 语义 1:1；check-agents-preservation=AGENTS 自定义块内容保全，与 C222『模板通用性+只动标记区』同族不变量。映射=执法声明，证据仍须真实拦截后经队列回流产生（数据非指令）。"
+}

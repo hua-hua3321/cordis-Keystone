@@ -13,7 +13,8 @@
     "dotnet-god-class-check",
     "dotnet-obsolete-check",
     "ledger-triggers",
-    "check-html-doc"
+    "check-html-doc",
+    "issues-render-gate"
   ],
   "commit-msg": [
     "commit-msg-check"
