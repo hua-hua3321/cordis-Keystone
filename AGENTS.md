@@ -192,3 +192,17 @@ python3 ../central-governance/scripts/governance.py notice ack NT-xxxx --project
 
 判定口诀：**两周后仍有价值 → 更新真源；48 小时即过期 → 不落盘。**
 <!-- central-governance:clause:doc-write-discipline:end -->
+<!-- central-governance:clause:cheap-check-first:start -->
+<!-- clause-version: 1 -->
+## 贵重验证前先过便宜闸（DOC-108 M3 通道，2026-11-13 起，全项目统一条款）
+
+- 跑**贵重验证**（长时验证/全量回归/发布构建等分钟级以上验证）之前，必须先过
+  各仓自组的**秒级便宜闸**（flow-ratchet/结构对账/语法/命名门禁等按仓内闸位
+  自组；实例形态=提交前秒级便宜检查脚本（TK-sharpautocode-0045 票面实证
+  10 秒级全绿；中央不强推统一脚本）
+- 便宜闸红=先修再跑：**禁止明知闸红仍跑贵重验证**（浪费模式实证=
+  TK-sharpautocode-0045：分钟级贵重验证被秒级可拦缺陷反复打回）
+- 与时长预算四档（Y-252 L0-L3）互补——四档管「单测该多快」，本条款管
+  「贵重验证前先过便宜闸」
+- 口诀：**便宜闸不过，贵重不开跑。**
+<!-- central-governance:clause:cheap-check-first:end -->
