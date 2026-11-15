@@ -206,3 +206,19 @@ python3 ../central-governance/scripts/governance.py notice ack NT-xxxx --project
   「贵重验证前先过便宜闸」
 - 口诀：**便宜闸不过，贵重不开跑。**
 <!-- central-governance:clause:cheap-check-first:end -->
+<!-- central-governance:clause:verification-pyramid:start -->
+<!-- clause-version: 1 -->
+## 三层验证金字塔（2026-11-15 起，全项目统一条款——中央 R52/R53）
+
+- 凡改代码之验证按三层**逐层放行**，上层未全绿禁止进入下层：**钉测/单元层**
+  （先红后绿，中央 R04；用例完整性四类必须成案——正常路径/失败路径/边界数据/
+  异常路径，缺一即回炉）→ **集成层**（假件编排全链/scripted twin 冒烟档，
+  流程问题在此层清零）→ **真实验收层**（只验真实行为变量，前两层全绿才许运行）
+- **冒烟闸前置机械化**：真实验收入口强制先跑冒烟档（红则拒绝进入试跑；
+  跳过须显式留痕 flag，禁默认静默跳过）；冒烟清单声明化+棘轮（只增不减）
+- **既有红豁免口径**：基点对照实证非本批引入的稳定红挂账豁免，完成门禁按
+  「增量零回归」执法
+- 互链：中央 R52（三层验证金字塔全文）/R53（任务边界契约——多消费面共享
+  语义必须受理期契约化，禁逐面硬编码）/R04（TDD 流程）/贵重验证前先过便宜闸
+- 口诀：**钉测清语义、集成清流程、真弹只验行为。**
+<!-- central-governance:clause:verification-pyramid:end -->
