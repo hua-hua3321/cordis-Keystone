@@ -1,0 +1,22 @@
+{
+  "kind": "baseline-report",
+  "schemaVersion": 1,
+  "buildSucceeded": true,
+  "buildWarnings": 0,
+  "testPassed": 505,
+  "testFailed": 1,
+  "testSkipped": 0,
+  "capturedAtUtc": "2026-11-17T17:52:59Z",
+  "evidence": [
+    "dotnet build cordis-csharp.slnx @ /Users/tovis/Projects/cordis-csharp 主工作区: Build succeeded, 0 Warning(s) / 0 Error(s), 6 src + 6 tests 项目全部产出 (dotnet SDK 10.0.401)",
+    "dotnet test cordis-csharp.slnx --no-build --logger 'trx;LogFileName=baseline-takeover.trx': 6 个测试项目 TRX 全部真实产出 —— AI 19/19, Config 86/86, Core 30/30, Hosting 124/124, Runtime 205/206, Sdk 35/35 (TRX 位于 tests/*/TestResults/baseline-takeover.trx)",
+    "唯一失败: Keystone.Runtime.Tests.TraceSourceVisibilityTests.StartTask_is_visible_to_ActivitySource_listeners (TRX ResultSummary outcome=Failed, passed=205/206)"
+  ],
+  "baselineTag": "takeover/plan-wf-def85650-baseline",
+  "notes": [
+    "工具链探测: cordis-csharp.slnx + *.csproj => dotnet build+test 双腿 (net10.0); 前台执行超 30s wrapper 超时, 测试经后台进程真实跑完并产出 6 份 TRX",
+    "全部动作在主工作区执行, 未创建任何 git worktree 副本; 报告落盘于 .artifacts/ (gitignore 仅含 'artifacts/', .artifacts/ 为 git 跟踪的真实路径)",
+    "与上游 recon『~500 测试全绿』存在偏差: 本基线快照捕获 1 个 Runtime 可观测性测试失败; 后续波次 verifyAfter 按 compareAgainst=baseline 以本快照机器判定: 不劣于基线(失败数<=1 且构建 0 警告)即过",
+    "失败根因初判(仅记录, 不修改源码): TraceSourceVisibilityTests.StartTask_is_visible_to_ActivitySource_listeners 依赖 ActivitySource 监听器可见性, 疑与测试执行顺序/环境时序相关, 建议后续单独复跑确认是否 flaky"
+  ]
+}

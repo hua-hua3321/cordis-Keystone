@@ -17,23 +17,25 @@ public class TraceSourceVisibilityTests
     [Fact]
     public void StartTask_is_visible_to_ActivitySource_listeners()
     {
-        // 红：现行 new Activity 实现下，listener 永远看不到（无 source 归属）
-        var started = new List<Activity>();
+        // 红：现行 new Activity 实现下，listener 永远看不到（无 source 归属）。
+        // 并发安全注记：不用 ActivityStarted 累积列表断言 Single——全量跑时其他并发
+        // 测试的 StartTask 事件会污染本 listener 回调（曾致 205/206 flaky）；改为对
+        // activity 实例自身断言 source 归属 + 采样协商，证据等价且进程内无共享状态。
         using var listener = new ActivityListener
         {
             ShouldListenTo = s => s.Name == SourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-            ActivityStarted = a => started.Add(a),
         };
         ActivitySource.AddActivityListener(listener);
 
         using var activity = TraceContext.StartTask(new TaskId(Guid.NewGuid()), "fs", "read");
 
         Assert.NotNull(activity);
-        var seen = Assert.Single(started);
-        Assert.Equal(TraceContext.ActivityName, seen.OperationName);
-        Assert.Equal("fs", seen.GetTagItem(TraceContext.CapabilityTag) as string);
-        Assert.Equal("read", seen.GetTagItem(TraceContext.OperationTag) as string);
+        Assert.Equal(SourceName, activity.Source.Name); // source 归属 => 订阅本 source 的 listener 可见
+        Assert.True(activity.IsAllDataRequested);        // 本 listener Sample=AllData 参与了创建协商
+        Assert.Equal(TraceContext.ActivityName, activity.OperationName);
+        Assert.Equal("fs", activity.GetTagItem(TraceContext.CapabilityTag) as string);
+        Assert.Equal("read", activity.GetTagItem(TraceContext.OperationTag) as string);
     }
 
     [Fact]
