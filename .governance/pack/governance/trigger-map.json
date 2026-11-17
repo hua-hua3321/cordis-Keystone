@@ -17,7 +17,9 @@
   },
   "pre-commit-hook": {
     "check-apply-contract": "C218",
-    "check-agents-preservation": "C222"
+    "check-agents-preservation": "C222",
+    "commit-msg-claims": "R42",
+    "r25-staged-refs": "R25"
   },
   "_pre-commit-hook_note": "2026-10-27 接线映射（DOC-109 切片三生效后首批，语义逐一核对非凑数）：check-apply-contract=跨仓写盘通道安全契约闸，执法面与 C218 语义 1:1；check-agents-preservation=AGENTS 自定义块内容保全，与 C222『模板通用性+只动标记区』同族不变量。映射=执法声明，证据仍须真实拦截后经队列回流产生（数据非指令）。"
 }

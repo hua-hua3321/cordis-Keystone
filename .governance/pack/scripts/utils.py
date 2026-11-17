@@ -64,6 +64,10 @@ ROOT = Path(__file__).resolve().parent.parent
 RULES_DIR = ROOT / "rules" / "common"
 CANDIDATES_DIR = ROOT / "candidates"
 ARCHIVE_DIR = ROOT / "archive"
+# 候选号已消费判定源（TK-cognitive-tree-csharp-0012）：归档候选 stem + 归档正式规则
+# promoted_from——活池与 LANG_DIRS 之外的另两源；均可 patch（测试隔离纪律，plan 隔离声明）
+ARCHIVE_CANDIDATES_DIR = ARCHIVE_DIR / "candidates"
+ARCHIVE_RULES_DIR = ARCHIVE_DIR / "rules"
 GOVERNANCE_DIR = ROOT / "governance"
 FEEDBACK_DIR = GOVERNANCE_DIR / "feedback"
 ACTIVE_PROJECTS_FILE = GOVERNANCE_DIR / "active-projects.json"
@@ -232,6 +236,50 @@ def next_rule_id(language: str = "common") -> str:
             nums.append(int(m.group(1)))
     return f"{prefix}{max(nums) + 1:02d}" if nums else f"{prefix}{1:02d}"
 
+_CANDIDATE_NUM_FROM_STEM = re.compile(r"^C(\d+)")
+_PROMOTED_FROM_C = re.compile(r"^C\d{2,}")  # 与 governance.py promoted_from 校验同口径（前缀匹配，无 $）
+
+
+def _promoted_from_candidate_numbers(dirs) -> set[int]:
+    """从规则目录集合提取 promoted_from 声明的候选号（仅 ^C\d{2,} 前缀形态；manual 不占号）。
+
+    frontmatter 损坏/缺失的文件跳过不崩（TK-cognitive-tree-csharp-0012 用例 11）。
+    """
+    nums: set[int] = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for p in d.glob("*.md"):
+            try:
+                fm = parse_frontmatter(p.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 —— 损坏 frontmatter 跳过不崩（用例 11）
+                continue
+            pf = str(fm.get("promoted_from") or "")
+            m = re.match(r"^C(\d{2,})", pf)
+            if m:
+                nums.add(int(m.group(1)))
+    return nums
+
+
+def consumed_candidate_ids() -> set[int]:
+    """全部已消费候选号（四源并集，TK-cognitive-tree-csharp-0012）。
+
+    ① 活池 candidates/*.md stem；② archive/candidates/*.md stem；
+    ③ rules/{LANG_DIRS}/* frontmatter promoted_from（C 开头者）；
+    ④ archive/rules/* frontmatter promoted_from（退役正式规则，防御性并入）。
+    单调增长：编号只消费不回收；全部源路径为模块常量、可注入（测试隔离纪律）。
+    """
+    nums: set[int] = set()
+    for d in (CANDIDATES_DIR, ARCHIVE_CANDIDATES_DIR):
+        if d.is_dir():
+            for p in d.glob("*.md"):
+                m = _CANDIDATE_NUM_FROM_STEM.match(p.stem)
+                if m:
+                    nums.add(int(m.group(1)))
+    nums |= _promoted_from_candidate_numbers([*LANG_DIRS.values(), ARCHIVE_RULES_DIR])
+    return nums
+
+
 def next_candidate_id(scope: str = "cross-project") -> str:
     """生成下一个候选规则 ID（C01, C02...）
 
@@ -240,14 +288,13 @@ def next_candidate_id(scope: str = "cross-project") -> str:
       同一递增序列，取全池 max+1
     - scope 真源在 frontmatter 的 scope 字段，编号段不承载 scope 语义
     - scope 参数保留兼容已忽略（调用方语义标记，不影响编号）
-    """
-    existings = [p.stem for p in CANDIDATES_DIR.glob("*.md")]
-    nums = []
-    for e in existings:
-        m = re.match(r"^C(\d+)", e)
-        if m:
-            nums.append(int(m.group(1)))
 
+    TK-cognitive-tree-csharp-0012（2026-11-15）：判定源从活池单源扩为
+    四源并集（consumed_candidate_ids）——候选晋升/归档离池后编号不再被
+    复用（活体实证：C224-C230 晋升后重投被复用 C224/C225 撞号）。编号
+    空洞不回填（分配恒 max+1）。
+    """
+    nums = consumed_candidate_ids()
     next_num = (max(nums) + 1) if nums else 1
     return f"C{next_num:02d}"  # 两位最小宽度（三位段自然扩展）
 

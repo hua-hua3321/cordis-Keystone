@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.138",
-  "installed_at": "2026-11-13T00:18:13Z",
+  "pack_version": "0.2.149",
+  "installed_at": "2026-11-16T05:44:03Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -13,14 +13,14 @@
     "templates/review-gate/defect-families.md": "42f1223aa3450482de6c6b16a760acc4187b2264060f8c4a07d813f0aa3ae5de",
     "templates/review-gate/fix-discipline.md": "7a06eb6cbb7719c04198cb92c5ef123607852fbb054b938c76b4c9d1485edf42",
     "templates/review-gate/gitattributes.tpl": "cb0ca6931139eff11fed6be752253ced37c34f0e8dd8622fc77510a898f711b6",
-    "templates/review-gate/plan-doc-structure.md.tpl": "3feeefe369154170a558d0c77ef59cdb469ca7f3d5942422556936268c18fd22",
+    "templates/review-gate/plan-doc-structure.md.tpl": "b83be633af710d3fc77d92b1aa1045423d8876728598fc9575f99bedc7fa0087",
     "templates/review-gate/plan-suite.constants.json": "ae32e6eb24ec44e84f87df816794dbdfa68cf65402a56e410dbbe37e8817fee0",
     "templates/review-gate/reconciliation-section.md.tpl": "1ea89702e6585091b7c4f824626b477c768141aef8619f444330ae5d011b8d17",
     "templates/review-gate/review-gate-check.sh": "102b1f64420444a0b1666a438a810c3815865f3e4a183913b11130d83e2ea76a",
     "templates/review-gate/review-ledger.schema.json": "697208ccb6ac71ae1bd61d0583338d523868c19f3e70665e62d5e83d7bceaadd",
     "templates/review-gate/review-verdict-spec.md": "5018a683334cac2909eefb8714f80a19e01d488508261dcf83e56dab59f0a09a",
     "templates/review-gate/root-cause-parity.md.tpl": "3c61bd5d26242204a8c706f15cd9e19050d4a577a240bd01b1403245ed81fc6f",
-    "templates/review-gate/wiring-constants.json": "aa5f16f8fcd8f0515a113bea8b200b5eae7252492d8343c7be6bd22c0d36365d",
+    "templates/review-gate/wiring-constants.json": "cede2f382b5d6f1d96cc44ff3ad99083ed33f67742b43978f3a2b8ca1f03586b",
     "templates/review-gate/zero-context-review.md": "ca2219ee67fade2d7c93a1d72d976c283a795beba4a0ae09ea69b42feb6216df",
     "hooks/scripts/common/_locate-central.sh": "e30ea5ba42ee4769a87d0e910711b99a4dbe481dbcdbddd8fcc0ee3d6c897db8",
     "hooks/scripts/common/_staged_paths_gate.sh": "813e2dbd379769030f43eabac01dd4e64e1c5c2bf4b6f0de50a6cd518289c592",
@@ -54,7 +54,7 @@
     "hooks/scripts/common/record-trigger-queue.sh": "df2c248239956b039fdf739ea2194b7a66f6d37797ef0630ceaabdc3429f66d4",
     "hooks/scripts/common/secret-scan.sh": "61814e2a24428b4e7962ed81ffdce43d43aa796324d4a03309a9bf74f71edde5",
     "hooks/scripts/common/validate-frontmatter.sh": "a2bb14e946c73b932fa514e4a1afb44196b60a37b0d9654dd5d4a52a2b0b4732",
-    "hooks/scripts/dotnet/dotnet-build.sh": "1cbc5edd579b32c17c134d7099b586cd3625e4cfe890451a5b20740a8ac329b9",
+    "hooks/scripts/dotnet/dotnet-build.sh": "5430afdb9bd274acb0c564e200e348c3a8d3ea808356c9b62b2a32d74dcfb11b",
     "hooks/scripts/dotnet/dotnet-di-check.sh": "9c8174cad166764fbfd223c242f448191bb63bce7b6c524e683378c34a5cf678",
     "hooks/scripts/dotnet/dotnet-god-class-check.sh": "726ef5c8817474cd34d89d5e3f9ca3148cf085eb47839cb78c70d51ac227ae0f",
     "hooks/scripts/dotnet/dotnet-helper-ban.sh": "59cf0fdacfac2a03e58b9ee202aa13c9eff27d934019b57ba1e8eca44168e224",
@@ -63,9 +63,10 @@
     "hooks/scripts/python/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "hooks/scripts/python/ruff-lint.sh": "5dacdc67e903b6e78fe93864c5dfd61e33f3e74c5235257c7acd3f85d95422c6",
     "hooks/scripts/ts-js/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "scripts/shared/README.md": "2a1673db0e2612bdfa4faf44e91d8280a489d999c71aab4cc83816be83468907",
+    "scripts/shared/README.md": "cf57aa8d0b8879465a37a04fff954870d609cb7576c2cf840ecb3cbd5dd5e53c",
     "scripts/shared/common/check-governance.py": "7c66d650853c85e793eb54e8b0d2513b4ed1a692f5b0f88b0888bdcfff27d81b",
     "scripts/shared/common/check_graphify_reminder.py": "2f72d4a7d5fa019f5a903f01d3c401b68147b22d9d7bcb77181afa2dfe03d6fe",
+    "scripts/shared/common/cleanup-orphans.sh": "a1c83588e8066da4fdd99d7151deeda1f530bbf70ed20d86847a26fb077d1ae2",
     "scripts/shared/common/doc-consistency-checker.py": "be43b98dfba4704400f153e68572c19970eb0888f8d7e3ee926e2413d33a5a7b",
     "scripts/shared/common/doc-health-check.py": "fdb1ff2e7ac57a728471a0dd2ea15a7f384712e925f7d265a050228b283bdb86",
     "scripts/shared/doc-governance/README.md": "6a03894333c2efc5775225c8987285c097d668e2148c664814ac781e9ce7d21d",
@@ -74,7 +75,7 @@
     "scripts/shared/doc-governance/cron-daily.sh": "38b42cdd18cc2c92e367aff70e82a2846208537e1cfe28bb810fb751772f2f83",
     "scripts/shared/doc-governance/cron-weekly.sh": "196658f0563f972f4352f5b81c8c1a376be37378f83011f5d48280001f6a671e",
     "scripts/shared/doc-governance/default-config.json": "e5dc4febeda002b2563548c5416f4b001b9761e4b0626fc572c67e1d5e00b8ed",
-    "scripts/shared/doc-governance/doc_governance.py": "3110a8e0a88936ad9175897c4c306db5d4c49b7617e9694c05308a88d988d506",
+    "scripts/shared/doc-governance/doc_governance.py": "a5d622fa6b839780af4c9f8d30c9dcc8a7e2addc5865c1611cc60040f8270f55",
     "scripts/shared/doc-governance/doc_governance_lib.py": "9f3a5b28a5bca27889da68a8b0e5165911b9d60d0a6a71029c6109f88ccceb7e",
     "scripts/shared/doc-governance/domain-registry.example.json": "2f521b57a415e7968e1c2c25b16e986a970d54b8aa82715e1071410c4d3a5be7",
     "scripts/shared/doc-governance/edit_plan.py": "d3051376fe980e7f6e1a3f9ac044b68e240723bba8c94dd4a7c6d28fbe1eba6e",
@@ -155,8 +156,8 @@
     "scripts/governance_paths.py": "38c76cfecf7149b583b19fc71d86d4929295c14035a5e0f66185f752e74020ad",
     "scripts/trigger_queue.py": "979ebfc4dc1cd59a87bcbc5c50e0cb493b1dc48db1fc932fc96f8b51e4556d9f",
     "scripts/trigger_queue_hook.py": "ef5d769f8113b68b3c59a2a9a158897a782ed9aa7090d19ba1792f0aa93f94ed",
-    "governance/trigger-map.json": "5210ef7976a3ee4a21b0df15383fb6dc44266229a01c4a9196d5e85863735ee6",
-    "scripts/utils.py": "66d2aec9e137b46e6b8e74e0bd7f316039f8e225d73ae6d95e2b839f3009447e"
+    "governance/trigger-map.json": "c3e00a4e7bf4fc1e0dbcff5effcdbc35089e6885ab1938aff6159a2be3c59b4e",
+    "scripts/utils.py": "bc2a270579912dd8a7491cac59dd2afe3534ffffa6ca6b745bc0ace51fb1d1ec"
   },
-  "manifest_sha256": "13f2daa560a9f5aac9c0880fcd9024d09583b429336c1d7d049954a97b01e2c5"
+  "manifest_sha256": "3cc4f8e443a45e58534deb5f83ed0de61a226c54872342b4342766c1b5c0a288"
 }

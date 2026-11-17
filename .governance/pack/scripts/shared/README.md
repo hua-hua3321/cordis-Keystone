@@ -37,6 +37,7 @@ pwsh -NoProfile <中央库>/scripts/shared/dotnet/<name>.ps1 -ProjectDir <项目
 | `common/check-governance.py` | 项目治理健康检查（AGENTS/GOVERNANCE/graphifyignore/注册/引用路径） | 即用 | ✅ 是 |
 | `common/doc-health-check.py` | 文档健康检查（frontmatter/过期/旧术语/状态分类） | 即用 | ✅ 是 |
 | `common/check_graphify_reminder.py` | 代码变更后提醒更新知识图谱 | 即用 | ✅ 是 |
+| `common/cleanup-orphans.sh` | 孤儿进程三查清理（serve/testhost 孤儿 + MSBuild/VBCSCompiler 构建服务器关停 + /tmp clr-debug-pipe FIFO）。**bash 脚本**，参数化形态为环境变量 `PROJECT_PATTERN`（缺省 CognitiveTree——与本面惯用的 `--project-dir` 惯例不同，属脚本自含契约，原样保真收编）；②③腿含 dotnet 特有面（③腿 clr-debug-pipe 为 .NET 运行时特有，非 dotnet 项目空转无害）。来源：cognitive-tree-csharp 收编（TK-cognitive-tree-csharp-0011 / DOC-114） | 即用 | ⚠️ 部分（②③腿 dotnet 特有） |
 | `common/doc-consistency-checker.py` | **模板**：文档交叉引用一致性检查（需修改 CONFIG 接入项目）。**注意**：这是 ox 的通用抽象版（R10），不是中央库自用检查器 `check-doc-consistency.py` 的副本 | 模板 | ✅ 是 |
 > 文档治理五模块（html_doc_lib/doc_verify_html/doc_edit/md_to_html/doc_render）已收编至 `engines/doc_gate/`（P0-3 / TK-0095），本目录不再保留 shim。
 
@@ -127,3 +128,7 @@ pwsh -NoProfile 项目目录/bootstrap-dev.ps1
 > （`ci-gate.ps1` 实际在 `dotnet/` 下），并**漏登记** `ts-js/check-task-plan.py` 与
 > `ts-js/task-plan-check.sh`。这三处已一并修好——本文件是 `scripts/shared/**` 的登记册，
 > 漏项会直接让对应脚本被判「未登记」。
+
+## edit-guard（2026-11-14 新增）
+
+- **edit-guard** — 受控编辑工具 MCP server（本体 `dsh-harness/skills/edit-guard/server.py`，stdio，零依赖）：`plan_edit`（三态预检顾问：direct=原生 edit 直用/inline-markup=剥标记命中返回分段方案/not-found=top3 相似片段诊断）+ `edit_lines`（行号定位编辑，零匹配零转义，内置 mtime 守卫）。配套 SKILL.md：`dsh-harness/skills/edit-guard/SKILL.md`（渐进式披露：编辑事故五症状路由表+退出码纪律+多代理写协调+stash 禁令+worktree 假绿识别）。事故族实证：单会话 26 起编辑事故（匹配边界 10/转义 8/退出码假 OK 17 处/写竞态 1）。注册：`~/.dsh/cordis.patch.yml` insert 块。

@@ -59,8 +59,14 @@ CACHE_DIR="$REPO_ROOT/.governance/.cache"
 mkdir -p "$CACHE_DIR"
 
 # 用 --no-restore 加速，只编译 staged 项目
-if ! dotnet build "$BUILD_TARGET" -c Debug -v minimal --no-restore \
-        2>&1 | tee "$BUILD_LOG"; then
+# TK-sharpautocode-0049：if ! dotnet build | tee 判的是 tee 退出码（恒 0），
+# 构建失败被吞、失败分支死代码恒绿（Y-253 CS8821 漏拦同根因）。
+# 修法定点 PIPESTATUS[0]（不全局加 pipefail：脚本既有 | head -1 管道在
+# SIGPIPE 语义下行为面会全局变化，逐一核查成本高且无必要）。
+dotnet build "$BUILD_TARGET" -c Debug -v minimal --no-restore \
+        2>&1 | tee "$BUILD_LOG"
+BUILD_RC=${PIPESTATUS[0]}
+if [ "$BUILD_RC" -ne 0 ]; then
     ERR_COUNT=$(grep -c ': error ' "$BUILD_LOG" || true)
     echo "  ❌ 编译失败（$ERR_COUNT 个 error）"
     grep ': error ' "$BUILD_LOG" | head -10 | sed 's/^/    /'

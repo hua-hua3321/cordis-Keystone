@@ -114,7 +114,7 @@
       "方案B-死代码棘轮引擎性能改造（交中央治理库）.md"
     ],
     "execution_plan": {
-      "_comment": "DOC-056 七面执行计划：仅 frontmatter plan-kind: execution-plan 强制；未声明不误伤存量",
+      "_comment": "DOC-056 七面执行计划：仅 frontmatter plan-kind: execution-plan 强制；未声明不误伤存量；v2_facet_markers = plan-doc: v2 锚文档叠加节（任务边界契约+流程与状态，2026-11-16），v1/无锚存量不追溯",
       "plan_kind_key": "plan_kind",
       "plan_kind_value": "execution-plan",
       "facet_markers": [
@@ -122,6 +122,10 @@
         "## 接缝与连接",
         "## 测试设计（TDD）",
         "## 影响调查"
+      ],
+      "v2_facet_markers": [
+        "## 任务边界契约",
+        "## 流程与状态"
       ],
       "test_classes": ["正常", "边界", "异常"],
       "tdd_anchor": "TDD",

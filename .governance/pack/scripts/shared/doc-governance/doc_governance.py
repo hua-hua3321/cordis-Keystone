@@ -3335,6 +3335,10 @@ def _compile_plan_doc_constants(plan: dict) -> tuple[Optional[dict], str]:
                     or not isinstance(ep.get("tdd_anchor"), str)
                     or not ep["tdd_anchor"]):
                 raise ValueError(f"execution_plan 结构非法: {ep!r}")
+            v2_markers = ep.get("v2_facet_markers", [])
+            if (not isinstance(v2_markers, list)
+                    or not all(isinstance(m, str) and m for m in v2_markers)):
+                raise ValueError(f"v2_facet_markers 须为字符串列表（可选键）: {v2_markers!r}")
             ep_compiled = {
                 "plan_kind_key": ep["plan_kind_key"],
                 "plan_kind_value": ep["plan_kind_value"],
@@ -3342,6 +3346,7 @@ def _compile_plan_doc_constants(plan: dict) -> tuple[Optional[dict], str]:
                 "test_classes": list(ep["test_classes"]),
                 "impact_questions": list(ep["impact_questions"]),
                 "tdd_anchor": ep["tdd_anchor"],
+                "v2_facet_markers": list(v2_markers),
                 "evidence": re.compile(ep.get(
                     "evidence_regex", r"(依据|指针)：[^\n]*:\d{1,4}")),
             }
@@ -3685,8 +3690,22 @@ def _check_execution_plan_facets(doc, ep: dict) -> list[Finding]:
     fm = doc.frontmatter or {}
     if _plan_kind_value(fm, ep) != ep["plan_kind_value"]:
         return findings
+    # v2 分代（R53 任务边界契约 + 流程与状态，2026-11-16）：仅 plan-doc: v2 锚
+    # 文档叠加 v2 新节校验；v1/无锚存量「在途不追溯」（DOC-041 §4#2）。
+    # 常量未配 v2_facet_markers 的 v2 文档 fail-closed（防静默逃闸，同三审 P1-1）。
+    v2_markers = ep.get("v2_facet_markers") or []
+    markers: list[str] = list(ep["facet_markers"])
+    if _PLAN_DOC_ANCHOR_V2_RE.search(doc.raw):
+        if not v2_markers:
+            findings.append(Finding(
+                level="ERROR", code="PLAN-CONSTANTS", doc_rel=doc.rel_path, line=1,
+                message="文档带 plan-doc: v2 锚但 plan_doc.execution_plan.v2_facet_markers 常量缺失（fail-closed）",  # noqa: E501
+                fix_hint="在 wiring-constants.json plan_doc.execution_plan "+
+                         "补 v2_facet_markers（任务边界契约/流程与状态）"))
+            return findings
+        markers += v2_markers
     sections: dict[str, list[str]] = {}
-    for marker in ep["facet_markers"]:
+    for marker in markers:
         body = _section_lines(lines, marker)
         if not body:
             findings.append(Finding(
@@ -3876,6 +3895,8 @@ _PLAN_STRUCT_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 # `"plan-doc:" in raw`，README 里描述锚形态的散文也会把自身变成候选
 # （I-154 实测：doc-governance/README 被误纳 → 14 ERROR）。
 _PLAN_DOC_ANCHOR_RE = re.compile(r"<!--\s*plan-doc:\s*v\d+")
+# v2 分代（2026-11-16）：R53 契约/流程新节仅约束 v2 锚文档
+_PLAN_DOC_ANCHOR_V2_RE = re.compile(r"<!--\s*plan-doc:\s*v2\b")
 _PLAN_STRUCT_EXEMPT_RE = re.compile(
     r"^\s*>\s*PLAN-STRUCT 豁免\s*[:：]\s*(\S.*)$")
 # P2-3（2026-10-22 二轮）：豁免不得是自由文本「免」——理由须成句（≥8 字）且

@@ -1,6 +1,6 @@
 {
-  "pack_version": "0.2.138",
-  "created": "2026-11-13T00:18:13Z",
+  "pack_version": "0.2.149",
+  "created": "2026-11-16T05:44:03Z",
   "compat": {
     "rules_pointer": "v1",
     "doc_governance": "v1"
@@ -43,8 +43,8 @@
     },
     {
       "path": "templates/review-gate/plan-doc-structure.md.tpl",
-      "sha256": "3feeefe369154170a558d0c77ef59cdb469ca7f3d5942422556936268c18fd22",
-      "size": 10094
+      "sha256": "b83be633af710d3fc77d92b1aa1045423d8876728598fc9575f99bedc7fa0087",
+      "size": 12086
     },
     {
       "path": "templates/review-gate/plan-suite.constants.json",
@@ -78,8 +78,8 @@
     },
     {
       "path": "templates/review-gate/wiring-constants.json",
-      "sha256": "aa5f16f8fcd8f0515a113bea8b200b5eae7252492d8343c7be6bd22c0d36365d",
-      "size": 4538
+      "sha256": "cede2f382b5d6f1d96cc44ff3ad99083ed33f67742b43978f3a2b8ca1f03586b",
+      "size": 4770
     },
     {
       "path": "templates/review-gate/zero-context-review.md",
@@ -248,8 +248,8 @@
     },
     {
       "path": "hooks/scripts/dotnet/dotnet-build.sh",
-      "sha256": "1cbc5edd579b32c17c134d7099b586cd3625e4cfe890451a5b20740a8ac329b9",
-      "size": 3193
+      "sha256": "5430afdb9bd274acb0c564e200e348c3a8d3ea808356c9b62b2a32d74dcfb11b",
+      "size": 3589
     },
     {
       "path": "hooks/scripts/dotnet/dotnet-di-check.sh",
@@ -293,8 +293,8 @@
     },
     {
       "path": "scripts/shared/README.md",
-      "sha256": "2a1673db0e2612bdfa4faf44e91d8280a489d999c71aab4cc83816be83468907",
-      "size": 8687
+      "sha256": "cf57aa8d0b8879465a37a04fff954870d609cb7576c2cf840ecb3cbd5dd5e53c",
+      "size": 10036
     },
     {
       "path": "scripts/shared/common/check-governance.py",
@@ -305,6 +305,11 @@
       "path": "scripts/shared/common/check_graphify_reminder.py",
       "sha256": "2f72d4a7d5fa019f5a903f01d3c401b68147b22d9d7bcb77181afa2dfe03d6fe",
       "size": 2210
+    },
+    {
+      "path": "scripts/shared/common/cleanup-orphans.sh",
+      "sha256": "a1c83588e8066da4fdd99d7151deeda1f530bbf70ed20d86847a26fb077d1ae2",
+      "size": 2822
     },
     {
       "path": "scripts/shared/common/doc-consistency-checker.py",
@@ -348,8 +353,8 @@
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance.py",
-      "sha256": "3110a8e0a88936ad9175897c4c306db5d4c49b7617e9694c05308a88d988d506",
-      "size": 285670
+      "sha256": "a5d622fa6b839780af4c9f8d30c9dcc8a7e2addc5865c1611cc60040f8270f55",
+      "size": 287105
     },
     {
       "path": "scripts/shared/doc-governance/doc_governance_lib.py",
@@ -753,15 +758,15 @@
     },
     {
       "path": "governance/trigger-map.json",
-      "sha256": "5210ef7976a3ee4a21b0df15383fb6dc44266229a01c4a9196d5e85863735ee6",
-      "size": 1453
+      "sha256": "c3e00a4e7bf4fc1e0dbcff5effcdbc35089e6885ab1938aff6159a2be3c59b4e",
+      "size": 1515
     },
     {
       "path": "scripts/utils.py",
-      "sha256": "66d2aec9e137b46e6b8e74e0bd7f316039f8e225d73ae6d95e2b839f3009447e",
-      "size": 32212
+      "sha256": "bc2a270579912dd8a7491cac59dd2afe3534ffffa6ca6b745bc0ace51fb1d1ec",
+      "size": 34528
     }
   ],
-  "content_fingerprint": "d35495f17072578f6274d751650cddab1be54245f8ea9c1b58a19503618ea023",
-  "signature": "a8b4b54b8b4d638a8b41fe953a2f35632d65247c5a52f30114a3a9a7df4aa516"
+  "content_fingerprint": "ead56f830a54bf8e0f297e8288186504571b7bcb29a65d8009cb100ef2983554",
+  "signature": "fe6ce1d77da23c54e4c1bb6358089eb24724df178f6a9e4c6478044ab100f4b2"
 }
