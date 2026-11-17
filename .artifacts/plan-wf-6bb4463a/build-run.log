@@ -1,0 +1,21 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Keystone.Core -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Core/bin/Debug/net10.0/Keystone.Core.dll
+  Keystone.Core.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Core.Tests/bin/Debug/net10.0/Keystone.Core.Tests.dll
+  Keystone.Runtime -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Runtime/bin/Debug/net10.0/Keystone.Runtime.dll
+  Keystone.Config -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Config/bin/Debug/net10.0/Keystone.Config.dll
+  Keystone.AI -> /Users/tovis/Projects/cordis-csharp/src/Keystone.AI/bin/Debug/net10.0/Keystone.AI.dll
+  Keystone.Sdk -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Sdk/bin/Debug/net10.0/Keystone.Sdk.dll
+  Keystone.Config.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/bin/Debug/net10.0/Keystone.Config.Tests.dll
+  Keystone.Runtime.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/bin/Debug/net10.0/Keystone.Runtime.Tests.dll
+  Keystone.Hosting -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Hosting/bin/Debug/net10.0/Keystone.Hosting.dll
+  Keystone.Sdk.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Sdk.Tests/bin/Debug/net10.0/Keystone.Sdk.Tests.dll
+  Keystone.Hosting.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Hosting.Tests/bin/Debug/net10.0/Keystone.Hosting.Tests.dll
+  Keystone.AI.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.AI.Tests/bin/Debug/net10.0/Keystone.AI.Tests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:51.27
+BUILD_EXIT=0

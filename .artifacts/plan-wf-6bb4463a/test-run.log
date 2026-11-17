@@ -1,38 +1,51 @@
-  Determining projects to restore...
-  All projects are up-to-date for restore.
-  Keystone.Core -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Core/bin/Debug/net10.0/Keystone.Core.dll
-  Keystone.Config -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Config/bin/Debug/net10.0/Keystone.Config.dll
-  Keystone.Runtime -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Runtime/bin/Debug/net10.0/Keystone.Runtime.dll
-  Keystone.Core.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Core.Tests/bin/Debug/net10.0/Keystone.Core.Tests.dll
-Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Core.Tests/bin/Debug/net10.0/Keystone.Core.Tests.dll (.NETCoreApp,Version=v10.0)
-  Keystone.AI -> /Users/tovis/Projects/cordis-csharp/src/Keystone.AI/bin/Debug/net10.0/Keystone.AI.dll
-A total of 1 test files matched the specified pattern.
-  Keystone.Sdk -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Sdk/bin/Debug/net10.0/Keystone.Sdk.dll
-  Keystone.Hosting -> /Users/tovis/Projects/cordis-csharp/src/Keystone.Hosting/bin/Debug/net10.0/Keystone.Hosting.dll
-  Keystone.Config.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/bin/Debug/net10.0/Keystone.Config.Tests.dll
-  Keystone.Runtime.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/bin/Debug/net10.0/Keystone.Runtime.Tests.dll
-Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/bin/Debug/net10.0/Keystone.Config.Tests.dll (.NETCoreApp,Version=v10.0)
 Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/bin/Debug/net10.0/Keystone.Runtime.Tests.dll (.NETCoreApp,Version=v10.0)
-A total of 1 test files matched the specified pattern.
-A total of 1 test files matched the specified pattern.
-  Keystone.Sdk.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Sdk.Tests/bin/Debug/net10.0/Keystone.Sdk.Tests.dll
-Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Sdk.Tests/bin/Debug/net10.0/Keystone.Sdk.Tests.dll (.NETCoreApp,Version=v10.0)
-  Keystone.Hosting.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.Hosting.Tests/bin/Debug/net10.0/Keystone.Hosting.Tests.dll
-A total of 1 test files matched the specified pattern.
 Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Hosting.Tests/bin/Debug/net10.0/Keystone.Hosting.Tests.dll (.NETCoreApp,Version=v10.0)
-  Keystone.AI.Tests -> /Users/tovis/Projects/cordis-csharp/tests/Keystone.AI.Tests/bin/Debug/net10.0/Keystone.AI.Tests.dll
 Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.AI.Tests/bin/Debug/net10.0/Keystone.AI.Tests.dll (.NETCoreApp,Version=v10.0)
-
-Passed!  - Failed:     0, Passed:    30, Skipped:     0, Total:    30, Duration: 64 ms - Keystone.Core.Tests.dll (net10.0)
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Core.Tests/bin/Debug/net10.0/Keystone.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/bin/Debug/net10.0/Keystone.Config.Tests.dll (.NETCoreApp,Version=v10.0)
+Test run for /Users/tovis/Projects/cordis-csharp/tests/Keystone.Sdk.Tests/bin/Debug/net10.0/Keystone.Sdk.Tests.dll (.NETCoreApp,Version=v10.0)
 A total of 1 test files matched the specified pattern.
 A total of 1 test files matched the specified pattern.
+A total of 1 test files matched the specified pattern.
+A total of 1 test files matched the specified pattern.
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.15]     Keystone.Runtime.Tests.TraceSourceVisibilityTests.StartTask_is_visible_to_ActivitySource_listeners [FAIL]
+  Failed Keystone.Runtime.Tests.TraceSourceVisibilityTests.StartTask_is_visible_to_ActivitySource_listeners [18 ms]
+  Error Message:
+   Assert.Single() Failure: The collection contained 2 items
+Collection: [Activity { ActivityTraceFlags = None, Baggage = [], Context = System.Diagnostics.ActivityContext, DisplayName = "keystone.task", Duration = 00:00:00, ··· }, Activity { ActivityTraceFlags = None, Baggage = [], Context = System.Diagnostics.ActivityContext, DisplayName = "keystone.task", Duration = 00:00:00.0044030, ··· }]
+  Stack Trace:
+     at Keystone.Runtime.Tests.TraceSourceVisibilityTests.StartTask_is_visible_to_ActivitySource_listeners() in /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/TraceSourceVisibilityTests.cs:line 33
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:00.20]     Keystone.Runtime.Tests.ActorObservabilityTests.Request_completion_records_requests_and_duration [FAIL]
+  Failed Keystone.Runtime.Tests.ActorObservabilityTests.Request_completion_records_requests_and_duration [2 ms]
+  Error Message:
+   System.InvalidOperationException : Collection was modified; enumeration operation may not execute.
+  Stack Trace:
+     at System.Collections.Generic.List`1.Enumerator.MoveNext()
+   at Keystone.Runtime.Tests.ActorObservabilityTests.Request_completion_records_requests_and_duration() in /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/ActorObservabilityTests.cs:line 64
+   at Keystone.Runtime.Tests.ActorObservabilityTests.Request_completion_records_requests_and_duration() in /Users/tovis/Projects/cordis-csharp/tests/Keystone.Runtime.Tests/ActorObservabilityTests.cs:line 65
+--- End of stack trace from previous location ---
+A total of 1 test files matched the specified pattern.
 
-Passed!  - Failed:     0, Passed:    19, Skipped:     0, Total:    19, Duration: 166 ms - Keystone.AI.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:    30, Skipped:     0, Total:    30, Duration: 27 ms - Keystone.Core.Tests.dll (net10.0)
 
-Passed!  - Failed:     0, Passed:    86, Skipped:     0, Total:    86, Duration: 606 ms - Keystone.Config.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:    19, Skipped:     0, Total:    19, Duration: 114 ms - Keystone.AI.Tests.dll (net10.0)
 
-Passed!  - Failed:     0, Passed:    35, Skipped:     0, Total:    35, Duration: 1 s - Keystone.Sdk.Tests.dll (net10.0)
+Failed!  - Failed:     2, Passed:   204, Skipped:     0, Total:   206, Duration: 14 s - Keystone.Runtime.Tests.dll (net10.0)
+[xUnit.net 00:00:27.85]     Keystone.Config.Tests.YamlFileConfigurationProviderTests.Reload_picks_up_file_changes [FAIL]
+  Failed Keystone.Config.Tests.YamlFileConfigurationProviderTests.Reload_picks_up_file_changes [10 s]
+  Error Message:
+   watcher 触发防抖重载后应读到 v2
+  Stack Trace:
+     at Keystone.Config.Tests.YamlFileConfigurationProviderTests.Reload_picks_up_file_changes() in /Users/tovis/Projects/cordis-csharp/tests/Keystone.Config.Tests/YamlFileConfigurationProviderTests.cs:line 94
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
-Passed!  - Failed:     0, Passed:   206, Skipped:     0, Total:   206, Duration: 1 s - Keystone.Runtime.Tests.dll (net10.0)
+Failed!  - Failed:     1, Passed:    85, Skipped:     0, Total:    86, Duration: 30 s - Keystone.Config.Tests.dll (net10.0)
 
-Passed!  - Failed:     0, Passed:   124, Skipped:     0, Total:   124, Duration: 32 s - Keystone.Hosting.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:   124, Skipped:     0, Total:   124, Duration: 1 m 11 s - Keystone.Hosting.Tests.dll (net10.0)
+
+Passed!  - Failed:     0, Passed:    35, Skipped:     0, Total:    35, Duration: 1 m 25 s - Keystone.Sdk.Tests.dll (net10.0)
+TEST_EXIT=1
