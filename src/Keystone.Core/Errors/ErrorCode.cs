@@ -5,6 +5,25 @@ namespace Keystone.Core.Errors;
 /// 与 <see cref="Contracts.TaskResult.ErrorCode"/>（doc 06 §1）和
 /// <see cref="KeystoneException.Code"/> 共用；业务代码不得依赖消息文本做控制流。
 /// </summary>
+/// <remarks>
+/// <para><b>码表语义</b>：错误码是跨域稳定契约——类别前缀（CORE / LIFECYCLE / GATING / CONFIG /
+/// PIPELINE / RELIABILITY）划分失败域，<c>NAME</c> 为域内稳定枚举名；码值一经发布不改义，
+/// 新增码须同步登记进 <see cref="All"/> 并通过 <see cref="IsKnown"/> 校验。</para>
+/// <para><b>消费约定</b>：调用方按码值（Ordinal 相等）分流控制流；<see cref="KeystoneException"/> 上的
+/// 消息文本仅供排障阅读，禁止作为判断依据（fail-fast：未知码即编码错误）。</para>
+/// </remarks>
+/// <example>
+/// <code>
+/// // 生产侧：从码表取码，经 KeystoneException.Code 或 TaskResult.ErrorCode 跨域携带
+/// throw new KeystoneException(ErrorCode.ConfigValidationFailed, "端口越界");
+///
+/// // 消费侧：按码分流（不解析消息文本）；未知码 = 编码错误 fail-fast
+/// if (!ErrorCode.IsKnown(result.ErrorCode ?? string.Empty))
+/// {
+///     throw new InvalidOperationException($"未知错误码: {result.ErrorCode}");
+/// }
+/// </code>
+/// </example>
 public static class ErrorCode
 {
     // ── CORE：通用 ──

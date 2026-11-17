@@ -7,6 +7,33 @@ namespace Keystone.Core.Contracts;
 /// <see cref="KeystoneException.Code"/> 共用（M6，doc 12 §8）。
 /// 跨域序列化使用 <see cref="TaskResultEnvelope"/>。
 /// </summary>
+/// <remarks>
+/// <para><b>三态语义</b>：<see cref="Type"/> 表达 Completed / Failed / Cancelled 三种终态，
+/// 与 <see cref="Succeeded"/> 一一对应（仅 Completed 为 true）；调用方应按 <see cref="Type"/>
+/// 分流处理，而非只看 <see cref="Succeeded"/> 布尔值。</para>
+/// <para><b>错误码语义</b>：失败时 <see cref="ErrorCode"/> 取值必须来自
+/// <see cref="Keystone.Core.Errors.ErrorCode"/> 码表（格式 <c>KS:{CATEGORY}:{NAME}</c>），
+/// 调用方按码做控制流分流，不得依赖 <see cref="ErrorDetail"/> 文本做判断；
+/// 成功时错误码为 null，<see cref="Data"/> 仅在成功时可能非 null。</para>
+/// </remarks>
+/// <example>
+/// <code>
+/// // 构造三态结果
+/// var ok = TaskResult.Completed(taskId, data);                       // Type = Completed
+/// var fail = TaskResult.Failed(taskId, ErrorCode.InvalidArgument, "载荷缺失"); // Type = Failed
+/// var cancel = TaskResult.Cancelled(taskId);                         // Type = Cancelled
+///
+/// // 调用方按三态分流；失败时按错误码分流（不解析 ErrorDetail 文本）
+/// if (result.Type == TaskResultType.Failed)
+/// {
+///     switch (result.ErrorCode)
+///     {
+///         case Keystone.Core.Errors.ErrorCode.InvalidArgument: /* 不重试，回传入参错误 */ break;
+///         default: /* 可重试或上报 */ break;
+///     }
+/// }
+/// </code>
+/// </example>
 /// <param name="TaskId">任务标识。</param>
 /// <param name="Succeeded">是否成功。</param>
 /// <param name="Type">结果类型（Completed / Failed / Cancelled）。</param>
