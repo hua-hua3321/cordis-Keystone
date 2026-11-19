@@ -222,3 +222,9 @@ python3 ../central-governance/scripts/governance.py notice ack NT-xxxx --project
   语义必须受理期契约化，禁逐面硬编码）/R04（TDD 流程）/贵重验证前先过便宜闸
 - 口诀：**钉测清语义、集成清流程、真弹只验行为。**
 <!-- central-governance:clause:verification-pyramid:end -->
+<!-- central-governance:clause:shared-docs-index:start -->
+<!-- clause-version: 1 -->
+## 中央共享文档索引（用到再读，正文不内联）
+
+- [配置驱动 AOP 护栏 project-capabilities 使用示例]：../central-governance/docs/DOC-143-project-capabilities-使用示例.md
+<!-- central-governance:clause:shared-docs-index:end -->
