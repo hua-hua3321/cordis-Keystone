@@ -205,6 +205,8 @@ python3 ../central-governance/scripts/governance.py notice ack NT-xxxx --project
 - 与时长预算四档（Y-252 L0-L3）互补——四档管「单测该多快」，本条款管
   「贵重验证前先过便宜闸」
 - 口诀：**便宜闸不过，贵重不开跑。**
+- 中央调度器入口=`.governance/engines/cheap_gate/dispatcher.py`（随 pack 下发；
+  读本项目 `.governance/gates.yaml` 跑通用探针，零项目专属检查）；rc=0 全绿/1 红/2 组件或清单异常（须重对账，禁放行）
 <!-- central-governance:clause:cheap-check-first:end -->
 <!-- central-governance:clause:verification-pyramid:start -->
 <!-- clause-version: 1 -->
