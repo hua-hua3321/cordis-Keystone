@@ -111,7 +111,7 @@ python3 ../central-governance/scripts/governance.py submit-task submit \
 - 中央库流水线四问分诊后统一处理，结果经 notice 回推本项目
 <!-- central-governance:clause:feedback:end -->
 <!-- central-governance:clause:completion-gate:start -->
-<!-- clause-version: 3 -->
+<!-- clause-version: 4 -->
 ## 完成门禁与治理接入（DOC-031，2026-10-08 起，AI 自动执行）
 
 **治理面路径自判定**（零人工）：`python3 scripts/governance_paths.py`（拷贝部署，
@@ -131,13 +131,13 @@ message 含 fix/修复/修正 字样而 staged diff 无测试文件 → 提交�
 全量修复或声明豁免。**边界七件套自查**：空串/纯空白/null byte/NaN·inf/
 超长/二进制/绝对路径。完整纪律见中央库 `templates/review-gate/fix-discipline.md`。
 
-**验证分级（P1-16，2026-10-18 起）**：日常提交跑 `python3 scripts/governance.py verify --changed`（按 `config/verify-changed.json` 依赖图选步，不变量恒跑）；**送审/合并前必须跑全量 `python3 scripts/governance.py verify`**；夜间/定时全量并保留 `logs/verify-timings.jsonl`。三档都以 exit 0 为完成前置；不得以 `--changed` 替代送审全量。
+**验证分级（P1-16，2026-10-18 起）**：日常提交跑 `python3 ../central-governance/scripts/governance.py verify --changed`（按 `config/verify-changed.json` 依赖图选步，不变量恒跑）；**送审/合并前必须跑全量 `python3 ../central-governance/scripts/governance.py verify`**；夜间/定时全量并保留 `logs/verify-timings.jsonl`。三档都以 exit 0 为完成前置；不得以 `--changed` 替代送审全量。
 
 **中央台账纪律（DOC-085 B4a，2026-10-17 起）**：中央库台账 `docs/ISSUES.md` 是
 **渲染产物**（结构源 = `governance/issues.source.html`），台账表格**不可手改**——
 条目增改走 `doc_edit`（`--select "#I-NNN"` 必须附断言，I-064）或
 `backlog_to_issues --apply` 通道（写源后自动重渲染）；手工改源后跑
-`python3 scripts/render_issues.py --write` 重渲染。直写渲染物会被
+`python3 ../central-governance/scripts/render_issues.py --write` 重渲染。直写渲染物会被
 `check-doc-consistency::check_issues_rendered` 漂移检查拦下（fail-closed）。
 <!-- central-governance:clause:completion-gate:end -->
 <!-- central-governance:clause:review-protocol:start -->
