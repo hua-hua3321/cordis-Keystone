@@ -141,7 +141,7 @@ message 含 fix/修复/修正 字样而 staged diff 无测试文件 → 提交�
 `check-doc-consistency::check_issues_rendered` 漂移检查拦下（fail-closed）。
 <!-- central-governance:clause:completion-gate:end -->
 <!-- central-governance:clause:review-protocol:start -->
-<!-- clause-version: 1 -->
+<!-- clause-version: 2 -->
 ## 审核循环协议（中央统一，2026-10-08 起——取代历史批次文档中的旧镜头/旧模式描述）
 
 - **双任务制**：每轮审核 = ①修复核验（持台账逐条验证已修且无回归 + **验收命令
@@ -160,7 +160,7 @@ message 含 fix/修复/修正 字样而 staged diff 无测试文件 → 提交�
   十二族）+ family_extract 生成的项目当期未清偿族；白板收敛轮零投喂（R30）
 - **幽灵交付三条**：一切"已修/已落文/零误伤"声称必附机械自证（grep/测试实跑
   输出/diff）；同族清零（缺陷类全仓计数 0）；回归声称必附测试
-- **轮次上限**：同一 P0/P1 连续 10 轮未收敛 → 停止循环转人工（escalated）
+- **轮次上限**：同一 task 连续 10 轮未收敛（含每轮新发现的不同 P0/P1）→ 停止循环转人工（escalated）
 - 历史批次文档中的旧镜头/旧模式描述为历史记录，不再作为审核协议依据；
   完整纪律真源：中央库 `templates/review-gate/fix-discipline.md`（15 节）+
   `defect-families.md`
