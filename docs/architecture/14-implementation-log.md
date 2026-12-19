@@ -1326,3 +1326,14 @@ created: 2026-08-15
 | T3 兼容加固 | 判定失败不致命（FAILED 条目旧 config 非法→常规通道，P72 re-arm 兼容） | KeystoneHost.UpdatePluginAsync | ConfigRearmTests 回归绿 | ✔ |
 | T4 基建 | scripts/test_run.sh 统一跑测入口（对齐用户级 TestRunGuard：token 凭据/blame-hang/整跑帽/假绿闸） | scripts/test_run.sh | 本批全部测试经入口执行 | ✔ |
 | T5 回归 | 全量 6 套件 | 新增 17 测试 | 全绿（Sdk SetInterval 既有红挂账——基线对照实证非本批引入）；AOT 见验收记录 | ✔ |
+
+#### W74-01 P74：关闭顺序依赖拓扑批（ADR-0019 批判性借鉴第二项）
+
+借鉴 Cordis rc.11 服务依赖等待语义（unload 等 dependents 清空），C# 化偏离：**静态拓扑排序 vs 运行时等待**——无死锁风险、顺序可预测。数据源纯树面（Inject × Provides），无需运行时发现层。
+
+| 任务 | 目标 | 影响范围 | 验收 | 状态 |
+|------|------|---------|------|------|
+| T1 拓扑排序纯函数 | DependencyOrder.Layers：消费者先卸/同层并行/环兜底全节点覆盖/inject 无提供者无边 | KeystoneHosting/DependencyOrder.cs（新） | DependencyTopoSortTests 5 例（四类成案） | ✔ |
+| T2 quiesce 接线 | QuiesceAllPluginsAsync 分层卸载（层内并行 WhenAll+超时帽，层间串行）——父服务在子卸载期间保持可用 | KeystoneHost.QuiesceAllPluginsAsync | QuiesceOrderTests 端到端（dispose 顺序经文件时间戳断言——两插件源独立编译单元/独立 ALC，静态类不能跨源引用，文件是唯一可靠共享通道；诊断期宿主级文件日志实证 layers=[telemetry\|calculator]+disposed 顺序正确） | ✔ |
+| T3 回归 | Hosting 全量 | 6 新测试 | 134/134 全绿（128 既有 + 5 单测 + 1 端到端） | ✔ |
+

@@ -221,25 +221,43 @@ public sealed class KeystoneHost : IAsyncDisposable
     {
         var uncollected = new List<string>();
         using var cts = new CancellationTokenSource(_options.ShutdownTimeout);
-        var tasks = _plugins.Select(async plugin =>
+
+        // P74（ADR-0019）：依赖拓扑分层卸载——消费者（inject）先卸、提供者后卸、同层并行
+        //（父服务在子卸载期间保持可用）。层内任一失败照常继续同层其余（尽力卸载）。
+        var layers = DependencyOrder.LayersFromTree(_tree, entry =>
         {
+            var manifest = _options.ManifestProvider(entry);
+            return manifest.Provides;
+        });
+
+        foreach (var layer in layers)
+        {
+            var tasks = layer
+                .Select(id => _plugins.FirstOrDefault(
+                    p => string.Equals(p.EntryId, id, StringComparison.Ordinal)))
+                .OfType<HostedPlugin>()
+                .Select(async plugin =>
+                {
+                    try
+                    {
+                        await plugin.Loader.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        uncollected.Add(plugin.EntryId); // 超时未收敛 → 记录（可观测性审计）
+                    }
+                })
+                .ToList();
             try
             {
-                await plugin.Loader.DisposeAsync().ConfigureAwait(false);
+                await Task.WhenAll(tasks).WaitAsync(cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                uncollected.Add(plugin.EntryId); // 超时未收敛 → 记录（可观测性审计）
+                // 总超时强制退出：记录全部未收敛插件
+                uncollected.AddRange(_plugins.Select(p => p.EntryId));
+                return uncollected;
             }
-        }).ToList();
-        try
-        {
-            await Task.WhenAll(tasks).WaitAsync(cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // 总超时强制退出：记录全部未收敛插件
-            uncollected.AddRange(_plugins.Select(p => p.EntryId));
         }
 
         return uncollected;
