@@ -8,6 +8,8 @@
 
     <!-- 杀常见错误于摇篮：警告即错误 + 全量 .NET 分析器 + 代码风格强制 -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NU1900/NU1905 = 审计漏洞数据获取失败/源未提供数据（瞬时故障），不硬失败；真实漏洞 NU1901-1904 仍警告即错误 -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1905</WarningsNotAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
     <AnalysisMode>Recommended</AnalysisMode>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
