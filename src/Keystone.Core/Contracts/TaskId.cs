@@ -70,22 +70,34 @@ public readonly record struct TaskId(Guid Value) : IComparable<TaskId>
     /// <summary>小于比较（委托 CompareTo）。</summary>
     /// <param name="left">左操作数。</param>
     /// <param name="right">右操作数。</param>
-    public static bool operator <(TaskId left, TaskId right) => left.CompareTo(right) < 0;
+    public static bool operator <(TaskId left, TaskId right)
+    {
+        return left.CompareTo(right) < 0;
+    }
 
     /// <summary>小于等于比较（委托 CompareTo）。</summary>
     /// <param name="left">左操作数。</param>
     /// <param name="right">右操作数。</param>
-    public static bool operator <=(TaskId left, TaskId right) => left.CompareTo(right) <= 0;
+    public static bool operator <=(TaskId left, TaskId right)
+    {
+        return left.CompareTo(right) <= 0;
+    }
 
     /// <summary>大于比较（委托 CompareTo）。</summary>
     /// <param name="left">左操作数。</param>
     /// <param name="right">右操作数。</param>
-    public static bool operator >(TaskId left, TaskId right) => left.CompareTo(right) > 0;
+    public static bool operator >(TaskId left, TaskId right)
+    {
+        return left.CompareTo(right) > 0;
+    }
 
     /// <summary>大于等于比较（委托 CompareTo）。</summary>
     /// <param name="left">左操作数。</param>
     /// <param name="right">右操作数。</param>
-    public static bool operator >=(TaskId left, TaskId right) => left.CompareTo(right) >= 0;
+    public static bool operator >=(TaskId left, TaskId right)
+    {
+        return left.CompareTo(right) >= 0;
+    }
 
     /// <summary>以 Guid D 格式（36 字符连字符形式）输出。</summary>
     /// <returns>Guid D 格式字符串（36 字符）。</returns>
