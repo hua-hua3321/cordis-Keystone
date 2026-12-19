@@ -76,7 +76,7 @@ AI 底层（LLM 适配/技能包/MCP/agent 编排）组合微软官方 MAF/MCP�
 
 ## 加工件说明（看板流水线使用）
 
-当前阶段：**P75 收官（532 例测试全绿，六工程 AOT 零 IL 警告）——完整批次流水（P14~P75 逐批落地记录）真源见 [architecture/14-implementation-log.md](docs/architecture/14-implementation-log.md) 台账；借鉴策略自 P73 起为批判性借鉴（偏离显式标注，ADR-0017/0019）。**实现推进按 13-implementation-plan（13 阶段全部落地），过程记录按 14-implementation-log；六工程（Core/Config/Runtime/Hosting/Sdk/AI）+ 全工程 AOT 零 IL 警告。
+当前阶段：**P76 收官（537 例测试全绿，六工程 AOT 零 IL 警告）——完整批次流水（P14~P76 逐批落地记录）真源见 [architecture/14-implementation-log.md](docs/architecture/14-implementation-log.md) 台账；借鉴策略自 P73 起为批判性借鉴（偏离显式标注，ADR-0017/0019）。**实现推进按 13-implementation-plan（13 阶段全部落地），过程记录按 14-implementation-log；六工程（Core/Config/Runtime/Hosting/Sdk/AI）+ 全工程 AOT 零 IL 警告。
 
 - 构建：`dotnet build cordis-csharp.slnx`（已存在；警告即错误）
 - 测试：`dotnet test cordis-csharp.slnx`（已存在；537 个单测全绿（Sdk 计时器族 2 既有红已清偿——根因 mac Tahoe 定时器合并致 Task.Delay(10) 实测 24~51ms 粒度，测试改环境自适应大周期+轮询等待，三连验证；框架代码无改动），M0-M13 全阶段 + P14-P50 + P57-P63 CA 审计落地并收敛（11 项实施 + ADR-0016 + 注记）+ P64-P69 19 号审计六批 + P70 观测性（ADR-0018）+ P71 硬编码审计批 + P72 配置动态语义批）
