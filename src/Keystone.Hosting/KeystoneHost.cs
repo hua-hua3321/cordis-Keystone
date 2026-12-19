@@ -179,6 +179,7 @@ public sealed class KeystoneHost : IAsyncDisposable
         // 3. manifest 校验（依赖图可达 + 无环，ADR-0007）——active 叶子
         //    （DC-16：挂起条目不参与运行，其 inject 引用放宽——恢复加载时再校验）
         var manifests = EnumerateActiveLeaves(entries).Select(_options.ManifestProvider).ToList();
+        ValidateStartupDependencyGraph(entries, manifests); // P76-A2：环检测带成员路径（前置——替代泛化环错误）
         ManifestValidator.Validate(manifests);
 
         // 4-5. 根 context（能力域 context 挂其下，03 §1）+ 能力域（01 §2 管理层职责，09 §2）
@@ -201,7 +202,7 @@ public sealed class KeystoneHost : IAsyncDisposable
 
         // 6-7. 并行加载：依赖门控（PENDING 等待）天然实现拓扑序
         // DC-16：disabled 挂起条目（含父组继承）不参与加载拓扑
-        await Task.WhenAll(EnumerateActiveLeaves(entries).Select(LoadEntryAsync)).ConfigureAwait(false);
+        await StartLeavesTopologicallyAsync(entries).ConfigureAwait(false); // P76-A2：环校验 + 按层启动
 
         // DC-18：事实保留策略 → 定时 Prune（随宿主启停；失败降级续跑）
         if (_options.RetentionPolicy is { } retention && _options.EventStore is { } eventStore)
@@ -217,6 +218,66 @@ public sealed class KeystoneHost : IAsyncDisposable
 
     /// <summary>全局 quiesce（09 §4）：逐插件 quiesce（含 ALC 卸载）；幂等。</summary>
     /// <summary>逐插件 quiesce + 总关闭超时 + 未收敛审计（ShutdownAsync 步骤②拆分，MA0051）。</summary>
+    /// <summary>
+    /// P76-A2：启动期环检测（fail-fast，错误带成员路径——ManifestValidator 的泛化环错误
+    /// 不含成员，排错需二次定位）。disabled 条目豁免（DC-16）。缺依赖由
+    /// ManifestValidator.ValidateReachability 既有校验覆盖（本方法不重复）。
+    /// </summary>
+    private void ValidateStartupDependencyGraph(
+        IReadOnlyList<EntryOptions> entries, IReadOnlyList<PluginManifest> manifests)
+    {
+        var providesByEntry = manifests.ToDictionary(
+            m => m.Id, m => (IReadOnlyList<string>)m.Provides, StringComparer.Ordinal);
+        var startupNodes = EnumerateActiveLeaves(entries)
+            .Where(e => providesByEntry.ContainsKey(e.Id!))
+            .Select(e => (Id: e.Id!, Inject: e.Inject ?? [], Provides: providesByEntry[e.Id!]))
+            .ToList();
+        var cycle = DependencyOrder.FindCycle(startupNodes);
+        if (cycle.Count > 0)
+        {
+            throw new KeystoneException(
+                ErrorCode.ConfigValidationFailed,
+                $"cyclic service dependency detected: {string.Join(" → ", cycle.Append(cycle[0]))}");
+        }
+    }
+
+    /// <summary>
+    /// P76-A2：按层启动——提供者先 ACTIVE、消费者后加载（门控等待趋零）。
+    /// disabled 条目豁免（DC-16）。层内并行（原 WhenAll 语义）、层间串行。
+    /// </summary>
+    private async Task StartLeavesTopologicallyAsync(IReadOnlyList<EntryOptions> entries)
+    {
+        var activeLeaves = EnumerateActiveLeaves(entries).ToList();
+        var startupNodes = activeLeaves
+            .Select(e => (Id: e.Id!, Inject: e.Inject ?? [], (IReadOnlyList<string>)ProvidesOf(e)))
+            .ToList();
+
+        foreach (var layer in DependencyOrder.Layers(startupNodes))
+        {
+            var layerTasks = activeLeaves
+                .Where(e => layer.Contains(e.Id!, StringComparer.Ordinal))
+                .Select(LoadEntryAsync)
+                .ToList();
+            await Task.WhenAll(layerTasks).ConfigureAwait(false); // 层内并行（原语义），层间串行
+        }
+    }
+
+    /// <summary>P76-A2：provides 声明读取——组条目/提供方异常不阻断校验（加载面自有错误语义）。</summary>
+    private IReadOnlyList<string> ProvidesOf(EntryOptions e)
+    {
+        // CA1031：ManifestProvider 是嵌入方委托可抛任意异常——校验面降级为无边，加载面自有错误语义
+#pragma warning disable CA1031
+        try
+        {
+            return _options.ManifestProvider(e).Provides;
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+#pragma warning restore CA1031
+    }
+
     private async Task<List<string>> QuiesceAllPluginsAsync()
     {
         var uncollected = new List<string>();

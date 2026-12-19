@@ -1358,3 +1358,15 @@ created: 2026-08-15
 | Throttle_limits_to_one_per_window | 窗口放大至 2s（远大于环境延迟粒度）；DisposeAsync 立即收尾 | 同上 |
 | 框架代码 | **零改动**（TimerHandle 语义不受影响——OS 精度是环境面不是缺陷） | AOT 冒烟无涉 |
 
+#### W76-01 P76：架构优化批（架构师评审采纳项：A2/P3/A4）
+
+架构师评审（基于源码实读）采纳三项；P1/P2 性能项转基准先行（数据驱动）；P77 管理面按用户裁定两轮收窄：管理页 → 开放 API → **复用 EventBus 零新增面**（外部订阅即可，无订阅零成本）。
+
+| 任务 | 目标 | 影响范围 | 验收 | 状态 |
+|------|------|---------|------|------|
+| T1 启动期环校验（A2） | FindCycle（DFS 三色标记报环成员路径）前置到 ManifestValidator 之前——替代其泛化"contains a cycle"（无成员需二次定位）；环语义澄清：单条目自 provide+自 inject 合法（不算环） | DependencyOrder.FindCycle + KeystoneHost.ValidateStartupDependencyGraph | StartupTopoTests.Cyclic（含 a→b→a 成员路径断言）+ FindCycle 单测 | ✔ |
+| T2 按层启动（A2） | StartLeavesTopologicallyAsync：提供者先 ACTIVE、消费者后加载（门控等待趋零）；层内并行（原 WhenAll 语义）、层间串行；disabled 豁免（DC-16） | KeystoneHost | StartupTopoTests.Provider_initializes_before_consumer（stamp 时序证明）+ Disabled 豁免对照（reachability 既有校验语义确认——缺依赖启动期拒绝本已存在） | ✔ |
+| T3 外部检测改 mtime（P3） | 全文读比对 → mtime 基线比对（O(1)，消除大文件读放大；粒度边界文档化：写后同 tick 外部改动漏检窗口秒级以下且下次写回必告警） | ConfigFileWriter | ExternalModificationTests 3 例行为等价全绿 | ✔ |
+| T4 Environment 档位（A4） | ObservabilityEnvironment（Development 默认 Console 开 / Production 预设关）；显式赋值仍可覆盖 | ObservabilityOptions/Environment | Production_preset 测试 3 断言 | ✔ |
+| T5 回归 | Hosting 全量 + AOT | 5 新测试（3 StartupTopo + 1 FindCycle + 1 A4） | 139/139；AOT 零警告 | ✔ |
+

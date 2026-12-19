@@ -87,6 +87,24 @@ public class DependencyTopoSortTests
         Assert.Equal(2, layers[0].Count);
     }
 
+    // ── P76-A2：FindCycle 环成员路径 ──
+
+    [Fact]
+    public void FindCycle_reports_both_members_of_mutual_cycle()
+    {
+        var nodes = new List<(string Id, IReadOnlyList<string> Inject, IReadOnlyList<string> Provides)>
+        {
+            ("a", ["sb"], ["sa"]),
+            ("b", ["sa"], ["sb"]),
+        };
+
+        var cycle = DependencyOrder.FindCycle(nodes);
+
+        Assert.Equal(2, cycle.Count);
+        Assert.Contains("a", cycle);
+        Assert.Contains("b", cycle);
+    }
+
     // ── 异常路径：inject 引用不存在的服务 → 无边（不猜） ──
 
     [Fact]

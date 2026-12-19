@@ -28,6 +28,25 @@ public class ObservabilityWiringTests
         }
         """;
 
+    [Fact]
+    public void Production_preset_disables_console_export_by_default()
+    {
+        // P76-A4：Environment 档位——Production 预设关 Console（生产嵌入不刷屏）；
+        // 显式 ConsoleEnabled=true 仍可覆盖（档位只是默认值预设）
+        var obs = new ObservabilityOptions { Environment = ObservabilityEnvironment.Production };
+        Assert.False(obs.ConsoleEnabled);
+
+        var dev = new ObservabilityOptions(); // 默认 Development
+        Assert.True(dev.ConsoleEnabled);
+
+        var overridden = new ObservabilityOptions
+        {
+            Environment = ObservabilityEnvironment.Production,
+            ConsoleEnabled = true, // 显式覆盖档位默认
+        };
+        Assert.True(overridden.ConsoleEnabled);
+    }
+
     private static KeystoneHostOptions Options() => new()
     {
         EnableCapabilityDomain = true,

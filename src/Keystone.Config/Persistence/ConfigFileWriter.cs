@@ -43,8 +43,12 @@ public class ConfigFileWriter : IDisposable
     /// </summary>
     public Action? OnExternalModification { get; set; }
 
-    /// <summary>框架最近一次成功写入的内容（外部修改检测基线；null = 尚未写过——首次写不判）。</summary>
-    private string? _lastWrittenContent;
+    /// <summary>
+    /// P76-P3：外部修改检测基线 = 上次成功写入的 mtime（O(1)——P75 全文读比对在大配置文件
+    /// 有读放大；mtime 粒度边界：框架写后同 tick 的外部改动可能漏检——该窗口为秒级以下且
+    /// 下一次写回必检出，语义为最终必告警）。null = 尚未写过（首次写不判）。
+    /// </summary>
+    private DateTime? _lastWrittenMtime;
 
     /// <param name="writeRetryLimit">共享占用重试次数（默认 10）。</param>
     /// <param name="accessDeniedRetryLimit">瞬态拒绝访问退避次数（默认 3，再降级只读）。</param>
@@ -179,18 +183,15 @@ public class ConfigFileWriter : IDisposable
             // P75：外部修改检测（file-wins）——框架上次写入后磁盘被外部改动 → 跳过本次
             // 框架写回（保留外部内容）+ 告警回调；首次写（无基线）不判。
             // Cordis 对应语义：reconcile file wins；Keystone 侧外部值经 reload 管线吸收。
-            if (_lastWrittenContent is not null && File.Exists(_path))
+            if (_lastWrittenMtime is not null && File.Exists(_path)
+                && File.GetLastWriteTimeUtc(_path) != _lastWrittenMtime.Value)
             {
-                var current = await File.ReadAllTextAsync(_path).ConfigureAwait(false);
-                if (!string.Equals(current, _lastWrittenContent, StringComparison.Ordinal))
-                {
-                    OnExternalModification?.Invoke();
-                    return;
-                }
+                OnExternalModification?.Invoke();
+                return; // file-wins：保留外部内容，框架写回跳过（嵌入方接 reload 管线吸收）
             }
 
             await WriteSerializedAsync(content).ConfigureAwait(false);
-            _lastWrittenContent = content;
+            _lastWrittenMtime = File.GetLastWriteTimeUtc(_path);
         }
         finally
         {

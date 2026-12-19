@@ -72,6 +72,82 @@ internal static class DependencyOrder
         return layers;
     }
 
+    /// <summary>
+    /// 环检测（P76-A2）：返回环成员列表（空 = 无环）。启动期 fail-fast 用——
+    /// 环依赖不再等运行时门控超时（30s 形态）才暴露。disabled 条目由调用方剔除（豁免）。
+    /// </summary>
+    public static IReadOnlyList<string> FindCycle(
+        IReadOnlyList<(string Id, IReadOnlyList<string> Inject, IReadOnlyList<string> Provides)> nodes)
+    {
+        var providesIndex = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (_, _, provides) in nodes)
+        {
+            foreach (var service in provides)
+            {
+                var provider = nodes.First(n => n.Provides.Contains(service, StringComparer.Ordinal)).Id;
+                providesIndex.TryAdd(service, provider);
+            }
+        }
+
+        // 依赖边（启动方向）：id 依赖 provider（id 在 provider 之后启动）
+        var dependsOn = nodes.ToDictionary(
+            n => n.Id,
+            n => n.Inject
+                .Where(providesIndex.ContainsKey)
+                .Select(s => providesIndex[s])
+                .Where(p => !string.Equals(p, n.Id, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToList(),
+            StringComparer.Ordinal);
+
+        // DFS 三色标记找环
+        var state = nodes.ToDictionary(n => n.Id, _ => 0, StringComparer.Ordinal); // 0=未访 1=在栈 2=完成
+        var stack = new List<string>();
+        foreach (var node in nodes)
+        {
+            if (state[node.Id] == 0)
+            {
+                var cycle = VisitCycle(node.Id, dependsOn, state, stack);
+                if (cycle is not null)
+                {
+                    return cycle;
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>DFS 递归访问（三色标记）：返回环路径（栈中 dep→当前）或 null。</summary>
+    private static List<string>? VisitCycle(string id, Dictionary<string, List<string>> edges,
+        Dictionary<string, int> state, List<string> stack)
+    {
+        state[id] = 1;
+        stack.Add(id);
+        foreach (var dep in edges.GetValueOrDefault(id, []))
+        {
+            if (state.GetValueOrDefault(dep) == 1)
+            {
+                // 环 = 栈中从 dep 到当前
+                var start = stack.IndexOf(dep);
+                return stack.GetRange(start, stack.Count - start);
+            }
+
+            if (state.GetValueOrDefault(dep) == 0)
+            {
+                var cycle = VisitCycle(dep, edges, state, stack);
+                if (cycle is not null)
+                {
+                    return cycle;
+                }
+            }
+        }
+
+        state[id] = 2;
+        stack.RemoveAt(stack.Count - 1);
+        return null;
+    }
+
     /// <summary>宿主接线：从配置树构建排序输入（Inject 条目声明 × manifest Provides 声明）。</summary>
     public static IReadOnlyList<IReadOnlyList<string>> LayersFromTree(
         IReadOnlyList<EntryOptions> tree,

@@ -8,10 +8,23 @@ namespace Keystone.Hosting;
 /// </summary>
 public sealed class ObservabilityOptions
 {
+    /// <summary>环境档位（P76-A4）：设置时联动预设 ConsoleEnabled 默认值；显式赋值仍可覆盖。</summary>
+    public ObservabilityEnvironment Environment
+    {
+        get => _environment;
+        set
+        {
+            _environment = value;
+            ConsoleEnabled = value == ObservabilityEnvironment.Development;
+        }
+    }
+
+    private ObservabilityEnvironment _environment = ObservabilityEnvironment.Development;
+
     /// <summary>总开关：false = 不创建 OTel provider（无导出；探针近零开销）。</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Console 导出器（默认开——用户裁定：开发体验开箱即见）。</summary>
+    /// <summary>Console 导出器（Development 默认开——开箱即见；Production 档位预设关）。</summary>
     public bool ConsoleEnabled { get; set; } = true;
 
     /// <summary>OTLP endpoint（如 "http://localhost:4317"）；null = 不启用 OTLP 导出。</summary>

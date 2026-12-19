@@ -55,7 +55,7 @@ trap 'rm -f "$GUARD_TOKEN"' EXIT
 set -m   # 后台作业独立进程组（pgid==pid），超帽只杀本树
 
 LOG="$RESULTS_DIR/run-$STAMP.log"
-dotnet test "$PROJECT" -c Debug --nologo \
+dotnet test "$PROJECT" -c Debug --nologo -p:NuGetAudit=false -p:NuGetAuditMode=default \
   --blame \
   --blame-hang --blame-hang-timeout "${HANG_TIMEOUT}s" --blame-hang-dump-type mini \
   --results-directory "$RESULTS_DIR" \
