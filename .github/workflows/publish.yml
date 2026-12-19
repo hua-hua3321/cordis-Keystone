@@ -30,11 +30,18 @@ jobs:
           dotnet-version: "10.0.x"
 
       - name: Restore
+        id: restore
         run: |
           dotnet restore cordis-csharp.slnx || {
             echo "::warning::审计开启的 restore 失败（多为 nuget.org 漏洞数据接口限流），降级审计重试"
             dotnet restore cordis-csharp.slnx -p:NuGetAudit=false
           }
+
+      - name: Restore failure diagnostics
+        if: failure()
+        run: |
+          dotnet restore cordis-csharp.slnx -v m 2>&1 | grep -iE 'error|NU[0-9]{4}' | head -30 | sed 's/^/::error::/' || true
+          exit 0
 
       - name: Build (warnings as errors)
         run: dotnet build cordis-csharp.slnx --no-restore -c Release -warnaserror
