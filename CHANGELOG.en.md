@@ -7,6 +7,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] — 2026-12-19
+
+P73-P76 feature batches (first publicly published NuGet release).
+
+### Added
+
+- **Volatile config fine-grained channel** (P73, ADR-0019): field-level in-place commit + explicit subscription.
+- **Shutdown-order dependency topology** (P74, ADR-0019): consumers unload first, same-layer parallel, cycle fallback.
+- **Observability troubleshooting batch** (P75): removed-hook event, error line numbers, external modification detection, isolate verification.
+- **Architecture optimization batch** (P76): startup-time cycle validation with member paths, layered startup, mtime external detection, environment profiles.
+
+### Changed
+
+- OpenTelemetry dependency upgraded to 1.17.0 (fixes NU1902 moderate vulnerabilities).
+- Test suite: 537 tests green.
+
 ## [1.0.0] — 2026-08-15
 
 First stable release of the **Keystone** universal foundation plugin framework
