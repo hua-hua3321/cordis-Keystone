@@ -1348,3 +1348,13 @@ created: 2026-08-15
 | T5 口径修正 | P64/P59 组级事务/精确回滚 = **刻意强于上游的加强项**（上游 9-09 回退事务性 reload → 尽力应用+保留 last-good；本仓保留事务因其正确性已验证且是框架核心价值）；总裁定升级："无负面影响面对齐；有更优解或上游放弃的面以框架整体最优为准并显式标注偏离" | 07/19/12 文档注记 | 本条目即台账 | ✔ |
 | T6 回归 | 全量 6 套件 + AOT | 15 新测试 | Core 30/Config 99/Runtime 215/Hosting 134/AI 19 全绿；Sdk 33 绿 + 2 既有红挂账（SetInterval+Throttle——stash 基线对照实证非本批引入，Sdk 计时器族本机环境时序敏感）；AOT 零警告（aot_smoke.sh 环境性 ld 提示豁免清单） | ✔ |
 
+#### W75-02 Sdk 计时器族既有红清偿（环境归因 + 测试环境自适应化）
+
+根因归因（计时器预算纪律 4：先归因不赌跑）：临时 console 工程量化本机 Task.Delay(10) 实际间隔 24~51ms（macOS Tahoe 定时器合并，精度劣化 ~4x）——TimerHandle 框架代码语义正确（以声明 period 为节拍），错在两个测试绑定 OS 10ms 精度假设。
+
+| 任务 | 修法 | 验收 |
+|------|------|------|
+| SetInterval_fires_repeatedly | 大周期（100ms）+ 轮询等待 count≥3 或 5s 预算耗尽 | 3 连跑 35/35 全绿 |
+| Throttle_limits_to_one_per_window | 窗口放大至 2s（远大于环境延迟粒度）；DisposeAsync 立即收尾 | 同上 |
+| 框架代码 | **零改动**（TimerHandle 语义不受影响——OS 精度是环境面不是缺陷） | AOT 冒烟无涉 |
+

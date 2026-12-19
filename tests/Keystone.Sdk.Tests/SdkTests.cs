@@ -47,9 +47,17 @@ public class TimerExtensionsTests
         {
             Interlocked.Increment(ref count);
             return Task.CompletedTask;
-        }, TimeSpan.FromMilliseconds(10));
+        }, TimeSpan.FromMilliseconds(100));
 
-        await Task.Delay(55);
+        // P75 后续归因：环境自适应等待——本机（macOS Tahoe）定时器合并使 Task.Delay(10)
+        // 实测 24~51ms 粒度，绑定"55ms 内 ≥3 次"的 OS 精度假设必假失败。改为大周期
+        // （100ms）+ 轮询等待达标或预算耗尽——语义不变（interval 重复触发），不依赖 OS 精度。
+        var budget = Task.Delay(TimeSpan.FromSeconds(5));
+        while (count < 3 && !budget.IsCompleted)
+        {
+            await Task.Delay(20);
+        }
+
         await handle.DisposeAsync();
 
         Assert.True(count >= 3, $"interval 应重复触发，实际 {count} 次");
@@ -151,16 +159,15 @@ public class TimerExtensionsTests
         {
             Interlocked.Increment(ref count);
             return Task.CompletedTask;
-        }, TimeSpan.FromMilliseconds(50));
+        }, TimeSpan.FromSeconds(2)); // P75 环境自适应：窗口远大于环境延迟粒度（实测 Task.Delay 实际 24~51ms@10ms 请求）
 
         for (var i = 0; i < 5; i++)
         {
             handle.Trigger();
-            await Task.Delay(5);
+            await Task.Delay(20);
         }
 
-        await Task.Delay(150);
-        await handle.DisposeAsync();
+        await handle.DisposeAsync(); // 窗口内立即卸载（无需额外等待——节流语义断言的是窗口内计数）
 
         Assert.Equal(1, count); // 窗口内多次触发仅首次执行（节流语义）
     }
