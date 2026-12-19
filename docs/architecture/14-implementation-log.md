@@ -1313,3 +1313,16 @@ created: 2026-08-15
 - **只追加不改写**：历史行不改；更正新增行引用旧编号（§1）
 - **阶段退出检查**：14 §2 状态 + §6 验收台账 + §3 分节记录三者同时闭合才算记录闭合（13 §4 DoD）
 - **回溯约定**：实现期任何"当时为什么这么做"的疑问 → 先查 §4（决策）→ §5（偏差）→ §3（工作项）→ 三向索引（§8）定位代码
+
+
+#### W73-01 P73：volatile 配置精细通道批（ADR-0019，批判性借鉴裁定首批）
+
+背景：DSH 0.3.0-rc.4（12-18）逐提交核对（两代理 25+ 提交带 file:line 证据）后，用户裁定借鉴策略升级——以插件体系整体最优为准。本批取 Cordis volatile 判定面，C# 化偏离（显式订阅 vs 活引用）见 ADR-0019。
+
+| 任务 | 目标 | 影响范围 | 验收 | 状态 |
+|------|------|---------|------|------|
+| T1 volatile 判等 | ConfigField.Volatile + EqualExceptVolatile（缺省补齐/严格外字段/null 四类成案） | ConfigSchema/ConfigField | VolatileConfigTests 7 例 | ✔ |
+| T2 订阅+精细通道 | IConfigSubscription<T> 显式订阅（同值静默/异常隔离/白名单 AOT 工厂）+ ResolvePluginConfigRawAsync 分层 + UpdatePluginAsync 判定链 + ApplyVolatileUpdate + ConfigChangedFact | PluginConfig/PluginLoader/KeystoneHost | ConfigSubscriptionTests 6 例 + VolatileHotUpdateTests 4 例（端到端） | ✔ |
+| T3 兼容加固 | 判定失败不致命（FAILED 条目旧 config 非法→常规通道，P72 re-arm 兼容） | KeystoneHost.UpdatePluginAsync | ConfigRearmTests 回归绿 | ✔ |
+| T4 基建 | scripts/test_run.sh 统一跑测入口（对齐用户级 TestRunGuard：token 凭据/blame-hang/整跑帽/假绿闸） | scripts/test_run.sh | 本批全部测试经入口执行 | ✔ |
+| T5 回归 | 全量 6 套件 | 新增 17 测试 | 全绿（Sdk SetInterval 既有红挂账——基线对照实证非本批引入）；AOT 见验收记录 | ✔ |

@@ -1,6 +1,7 @@
 using Keystone.Core.Errors;
 using Keystone.Runtime.Context;
 using Keystone.Runtime.Plugins.Lifecycle;
+using Keystone.Runtime.Plugins.Config;
 using Keystone.Runtime.Plugins.Manifest;
 using Keystone.Runtime.Plugins.Services;
 
@@ -117,6 +118,23 @@ public sealed class PluginLoader : IAsyncDisposable
         _runtime = new PluginRuntime(
             _manifest, _ => plugin, _discovery, _contextFactory, _isolateMap, _config, _quiesceTimeout, _dependencyTimeout);
         await _runtime.StartAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// P73（ADR-0019）：volatile 精细通道——仅 volatile 槽位就地提交（订阅对象 Update），
+    /// runtime/插件实例完全不重建（对齐 Cordis _commitVolatile "no remount" 承诺）。
+    /// 同值由订阅内部静默；无订阅槽位（schema 未声明 volatile）时本方法不应被调用。
+    /// </summary>
+    public void ApplyVolatileUpdate(IReadOnlyDictionary<string, object?> newResolved)
+    {
+        ArgumentNullException.ThrowIfNull(newResolved);
+        foreach (var (key, value) in _config)
+        {
+            if (value is IConfigSubscription subscription && newResolved.TryGetValue(key, out var newValue))
+            {
+                subscription.Update(newValue); // 同值订阅内部静默（equal → no notify）
+            }
+        }
     }
 
     /// <summary>热重载：加载新版本（新 ALC + 新 runtime）→ 旧版本 quiesce + ALC.Unload（02 §7）。

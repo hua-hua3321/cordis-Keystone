@@ -9,6 +9,7 @@ using Keystone.Config.Validation;
 using Keystone.Core.Errors;
 using Keystone.Runtime.Actors;
 using Keystone.Runtime.Context;
+using Keystone.Runtime.Plugins.Config;
 using Keystone.Runtime.Plugins.Lifecycle;
 using Keystone.Runtime.Plugins.Loading;
 using Keystone.Runtime.Plugins.Manifest;
@@ -609,16 +610,83 @@ public sealed class KeystoneHost : IAsyncDisposable
             ?? throw new KeystoneException(ErrorCode.ConfigValidationFailed, $"entry not found: {id}");
         var updated = entry with { Config = newConfig };
 
+        // P73（ADR-0019）：volatile-only 判定——新旧 resolved（raw 值维度）在普通有效值上
+        // 相等时走精细通道（订阅就地提交，实例不重建）；否则常规 D-1 原地通道
+        var schema = _options.ConfigSchemaProvider(entry);
+        IReadOnlyDictionary<string, object?>? oldRaw;
+        IReadOnlyDictionary<string, object?>? newRaw;
+        var volatileOnly = false;
+        try
+        {
+            oldRaw = await ResolvePluginConfigRawAsync(entry).ConfigureAwait(false);
+            newRaw = await ResolvePluginConfigRawAsync(updated).ConfigureAwait(false);
+            // 启动无显式 config 时旧侧 = schema 全缺省视图（缺省按 default 参与比较——P73-T1 语义）
+            if (oldRaw is null && schema is not null)
+            {
+                oldRaw = schema.ApplyDefaults(new Dictionary<string, object?>(StringComparer.Ordinal))
+                    as IReadOnlyDictionary<string, object?>;
+            }
+
+            volatileOnly = schema is not null
+                && oldRaw is not null
+                && newRaw is not null
+                && schema.EqualExceptVolatile(oldRaw, newRaw);
+        }
+        catch (KeystoneException)
+        {
+            // 旧 config 非法（FAILED 条目——P72 re-arm 场景）：必然有实质变更，走常规通道。
+            // 判定失败绝不致命——修复非法配置正是 UpdatePluginAsync 的本职（解析留给 apply 阶段）。
+            oldRaw = null;
+            newRaw = null;
+            volatileOnly = false;
+        }
+
         // 瀑布可否决（F9 PatchContext：不调 apply 即否决）
         await PatchContextAsync(updated, async () =>
         {
             ReplaceEntry(_tree, updated);
-            await UpdatePluginInPlaceAsync(id).ConfigureAwait(false); // D-1：真热更新（同 ALC 原地）
+            if (volatileOnly)
+            {
+                ApplyVolatileChannel(id, oldRaw!, newRaw!); // P73：精细通道（订阅就地提交，不重建）
+            }
+            else
+            {
+                await UpdatePluginInPlaceAsync(id).ConfigureAwait(false); // D-1：真热更新（同 ALC 原地）
+            }
+
             if (save)
             {
                 ScheduleWriteBack(); // 应用成功才落盘（否决不写；CA-15 save=false 内存态不落盘）
             }
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>P73（ADR-0019）：volatile 精细通道应用——订阅就地提交 + ConfigChangedFact（审计面）。
+    /// 未托管条目树已更新（加载时取新 config），与原通道同语义。</summary>
+    private void ApplyVolatileChannel(
+        string id, IReadOnlyDictionary<string, object?> oldRaw, IReadOnlyDictionary<string, object?> newRaw)
+    {
+        var hosted = _plugins.FirstOrDefault(p => string.Equals(p.EntryId, id, StringComparison.Ordinal));
+        if (hosted is null)
+        {
+            return;
+        }
+
+        var changedKeys = new List<string>();
+        foreach (var (key, value) in newRaw)
+        {
+            if (oldRaw.TryGetValue(key, out var old) && !Equals(old, value))
+            {
+                changedKeys.Add(key);
+            }
+        }
+
+        hosted.Loader.ApplyVolatileUpdate(newRaw);
+        // DC-11：volatile 变更事实——fire-and-forget（尽力写，不阻塞提交链）
+        if (_rootContext is not null && changedKeys.Count > 0)
+        {
+            _rootContext.EmitFireAndForget(new Keystone.Runtime.Events.ConfigChangedFact(id, changedKeys));
+        }
     }
 
     /// <summary>
@@ -1440,7 +1508,8 @@ public sealed class KeystoneHost : IAsyncDisposable
     }
 
     /// <summary>G-C1：条目 config → 插件 config（无 schema 声明则原始直传；有则校验+默认值）。</summary>
-    private async Task<IReadOnlyDictionary<string, object?>?> ResolvePluginConfigAsync(EntryOptions entry)
+    /// <summary>P73：解析后的 raw 视图（无订阅对象——判定/落盘/比较用真源）。</summary>
+    private async Task<IReadOnlyDictionary<string, object?>?> ResolvePluginConfigRawAsync(EntryOptions entry)
     {
         if (entry.Config is null)
         {
@@ -1460,6 +1529,82 @@ public sealed class KeystoneHost : IAsyncDisposable
             .ConfigureAwait(false);
         return resolved as IReadOnlyDictionary<string, object?>
             ?? new Dictionary<string, object?>(StringComparer.Ordinal) { ["value"] = resolved };
+    }
+
+    /// <summary>P73：插件消费面——raw 解析 + volatile 槽位订阅注入（loader 创建/更新走此入口）。</summary>
+    private async Task<IReadOnlyDictionary<string, object?>?> ResolvePluginConfigAsync(EntryOptions entry)
+    {
+        var raw = await ResolvePluginConfigRawAsync(entry).ConfigureAwait(false);
+        if (raw is null)
+        {
+            return null;
+        }
+
+        var schema = _options.ConfigSchemaProvider(entry);
+        return schema is null ? raw : WrapVolatileFields(raw, schema);
+    }
+
+    /// <summary>
+    /// P73（ADR-0019）：schema 声明 volatile 的字段槽位注入 <see cref="IConfigSubscription"/>
+    /// （替代普通值——插件订阅变更或读 Current；对齐 Cordis "volatile 字段是引用"模型，
+    /// C# 化为显式订阅）。同槽位已存在订阅时保持实例身份（原地通道重入不换对象）。
+    /// </summary>
+    private IReadOnlyDictionary<string, object?> WrapVolatileFields(
+        IReadOnlyDictionary<string, object?> map, ConfigSchema schema)
+    {
+        var volatileNames = schema.VolatileFieldNames;
+        if (volatileNames.Count == 0)
+        {
+            return map; // 无 volatile 声明——零开销直通（既有插件不受影响）
+        }
+
+        var wrapped = new Dictionary<string, object?>(map, StringComparer.Ordinal);
+        foreach (var name in volatileNames)
+        {
+            if (!wrapped.TryGetValue(name, out var raw) || raw is IConfigSubscription)
+            {
+                continue; // 缺省槽位无值不包 / 已是订阅（重入保持身份）
+            }
+
+            wrapped[name] = ConfigSubscriptionFactory.For(raw);
+        }
+
+        return wrapped;
+    }
+
+    /// <summary>P73：wrap 的逆操作——subscription 槽位解出 Current（比较/落盘用 raw 视图）。</summary>
+    private static IReadOnlyDictionary<string, object?>? UnwrapVolatileFields(
+        IReadOnlyDictionary<string, object?>? map)
+    {
+        if (map is null)
+        {
+            return null;
+        }
+
+        var hasSubscription = map.Values.Any(v => v is IConfigSubscription);
+        if (!hasSubscription)
+        {
+            return map; // 快路径：无订阅槽位原样返回
+        }
+
+        var raw = new Dictionary<string, object?>(map, StringComparer.Ordinal);
+        foreach (var (key, value) in map)
+        {
+            if (value is IConfigSubscription subscription)
+            {
+                raw[key] = subscription switch
+                {
+                    IConfigSubscription<string> s => (object?)s.Current,
+                    IConfigSubscription<bool> b => b.Current,
+                    IConfigSubscription<int> i => i.Current,
+                    IConfigSubscription<long> l => l.Current,
+                    IConfigSubscription<double> d => d.Current,
+                    _ => raw[key], // 白名单外不包装——不会到达
+                };
+            }
+        }
+
+        return raw;
     }
 
     /// <summary>DC-8：按选项构建静态插值器（任一提供者配置才启用；否则 null = 不插值）。</summary>
