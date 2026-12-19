@@ -1370,3 +1370,14 @@ created: 2026-08-15
 | T4 Environment 档位（A4） | ObservabilityEnvironment（Development 默认 Console 开 / Production 预设关）；显式赋值仍可覆盖 | ObservabilityOptions/Environment | Production_preset 测试 3 断言 | ✔ |
 | T5 回归 | Hosting 全量 + AOT | 5 新测试（3 StartupTopo + 1 FindCycle + 1 A4） | 139/139；AOT 零警告 | ✔ |
 
+#### W76-02 性能基准先行（P1/P2 数据驱动否决）+ P77 对外事件出口文档化（零新增面）
+
+架构评审性能项按"先基准再动"执法——两项均被数据否决，未引入任何复杂度：
+
+| 项 | 基准结果 | 结论 |
+|----|---------|------|
+| P1 EventBus COW | 100k events × 10 handlers 同步分发 = 48ms（**208 万 events/s**），delivered 1,000,000 无丢失 | 吞吐充足（插件框架事件频率远低于此），COW copy-on-write 复杂度不值——否决 |
+| P2 Roslyn 编译缓存 | 冷重启（编译+ALC+runtime 启动）：小插件 35~41ms / 大插件(~800 行) 43~64ms | 毫秒级——痛点不存在（冷重启仅源码变更路径；config 变更已走 P69/P73 热路径）——否决 |
+
+P77（用户两轮裁定收窄：管理页 → 开放 API → 复用 EventBus）：**框架面零新增代码**——事实事件已在 EventBus，外部消费 = 嵌入方 `Events.Subscribe<TFact>` 订阅（自建 UI/桥接器自己实现传输）；无订阅者发布近零开销。约定文档化于 05 §5「对外事件出口」。安全推荐面（内部使用）：localhost 绑定 + token 写操作（嵌入方自曝通道时自加——框架不绑传输协议，ADR-0013 同思路）。
+

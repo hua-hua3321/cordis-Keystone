@@ -78,6 +78,23 @@ CancellationToken 贯穿全链（接口第一版就带 token，后期加是破�
 - 管道级：总耗时、节点分布
 - 热重载审计：谁在什么时候重载了哪个插件，为什么（事件记录，含 quiesce 收敛结果）
 
+### 对外事件出口（P77，用户裁定：复用 EventBus 零新增面）
+
+管理面的外部消费**不建 HTTP API / 管理页**——事实事件已在 EventBus（03 §4 双轨），
+外部（自建页面/桥接器/消息队列）直接订阅即可：
+
+- **订阅入口**：嵌入方经 `host` 根 context 的 `Events.Subscribe<TFact>(handler)`
+  （`IEventBus.Subscribe<TEvent>`，03 §4 emit 分发）；
+- **事实族**：`TaskCompletedFact` / `TaskFailedFact`（任务审计）、`ActorRestartedFact` /
+  `ActorStoppedFact`（监督）、`ConfigChangedFact`（volatile 热调）、
+  `PluginLifecycleStateChanged`（生命周期）——全部持久化于 EventStore（DC-11 分级）；
+- **零成本承诺**：无订阅者时发布近乎零开销（分发快照空集合短路）——"有用就发布，
+  没订阅就不发布"；
+- **桥接责任在嵌入方**：WebSocket/SSE/消息队列等传输由嵌入方在订阅 handler 内自行
+  实现（框架不绑传输协议——ADR-0013 配置解绑同思路）；写操作（config CRUD）继续走
+  进程内宿主 API（嵌入方自曝通道并自行加安全面——内部使用场景：localhost + token
+  为推荐最小面）。
+
 ### 日志
 
 - **命名规则**：`ILoggerFactory.CreateLogger(category)`，category = `{能力域}/{插件 ID}`（对齐 Cordis 按 fiber 名自动命名，07 G11）——按插件过滤日志的前提
