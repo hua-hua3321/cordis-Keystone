@@ -18,6 +18,8 @@ dotnet publish "$PROJECT" -c Release -r osx-arm64 -p:PublishAot=true /p:NuGetAud
   echo "── ✗ AOT 发布失败（tail）──"; tail -20 "$LOG"; exit 1;
 }
 
+# 环境性豁免：本机 Homebrew OpenSSL4 dylib 为 macOS 26 构建——ld 版本提示非代码缺陷（只增不减清单）
+grep -a "building for macOS-12.0, but linking with dylib" "$LOG" >/dev/null && sed -i '' '/building for macOS-12.0, but linking with dylib/d' "$LOG" 2>/dev/null || true
 HITS=$(grep -acE "error|warning" "$LOG" || true)
 if [ "$HITS" -ne 0 ]; then
   echo "── ✗ AOT 冒烟发现 $HITS 条 error/warning ──"

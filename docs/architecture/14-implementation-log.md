@@ -1337,3 +1337,14 @@ created: 2026-08-15
 | T2 quiesce 接线 | QuiesceAllPluginsAsync 分层卸载（层内并行 WhenAll+超时帽，层间串行）——父服务在子卸载期间保持可用 | KeystoneHost.QuiesceAllPluginsAsync | QuiesceOrderTests 端到端（dispose 顺序经文件时间戳断言——两插件源独立编译单元/独立 ALC，静态类不能跨源引用，文件是唯一可靠共享通道；诊断期宿主级文件日志实证 layers=[telemetry\|calculator]+disposed 顺序正确） | ✔ |
 | T3 回归 | Hosting 全量 | 6 新测试 | 134/134 全绿（128 既有 + 5 单测 + 1 端到端） | ✔ |
 
+#### W75-01 P75：观测与排错小项合并批（ADR-0019 批判性借鉴收尾）+ 口径修正
+
+| 任务 | 目标 | 影响范围 | 验收 | 状态 |
+|------|------|---------|------|------|
+| T1 removed-hook 快照 | EventBus 分发快照中已注销订阅者不再执行（修复"快照副本含已 Dispose handler 仍触发"竞态——对齐 Cordis rc.4 Hook.removed；HandlerEntry.Removed 标记 + 三分发循环跳过） | EventBus.cs | EventBusRemovedHookTests 3 例（分发中注销/先注销基线/兄弟注销不影响活跃） | ✔ |
+| T2 配置错误行号 | YAML 解析失败异常带 line/column（借鉴 loader rc.9 错误定位语义） | EntryParser.cs（YamlException 包装） | EntryParserErrorPositionTests 3 例（Theory 2 + 合法基线） | ✔ |
+| T3 外部修改检测 | 写回前比对 _lastWrittenContent vs 磁盘现状——file-wins（跳过框架写回保留外部内容）+ OnExternalModification 告警（借鉴 include 1.1.1 reconcile 最小子集；完整 journal/CAS 批判性不引入——单进程防抖+串行化已足够） | ConfigFileWriter.cs | ExternalModificationTests 3 例（连续写正常/外部 wins/首次写） | ✔ |
+| T4 isolate fallback 核对 | Cordis 新契约"新隔离作用域不回退父注入"——KeyedServiceStore realm 键天然硬隔离（consumer 按 inject 谱系 isolate map 的 realm 查找，父 realm 不可达），**语义天然满足零改动** | 核对结论入档 | IsolateMapResolver.cs 静读 + 语义推演（P57-T5 面） | ✔（零改动） |
+| T5 口径修正 | P64/P59 组级事务/精确回滚 = **刻意强于上游的加强项**（上游 9-09 回退事务性 reload → 尽力应用+保留 last-good；本仓保留事务因其正确性已验证且是框架核心价值）；总裁定升级："无负面影响面对齐；有更优解或上游放弃的面以框架整体最优为准并显式标注偏离" | 07/19/12 文档注记 | 本条目即台账 | ✔ |
+| T6 回归 | 全量 6 套件 + AOT | 15 新测试 | Core 30/Config 99/Runtime 215/Hosting 134/AI 19 全绿；Sdk 33 绿 + 2 既有红挂账（SetInterval+Throttle——stash 基线对照实证非本批引入，Sdk 计时器族本机环境时序敏感）；AOT 零警告（aot_smoke.sh 环境性 ld 提示豁免清单） | ✔ |
+

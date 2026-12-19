@@ -37,6 +37,15 @@ public class ConfigFileWriter : IDisposable
     /// <summary>readonly 检出回调（CA-7，一次性触发；MA0046 免疫的普通委托属性，嵌入方可接日志/告警）。</summary>
     public Action? OnReadOnly { get; set; }
 
+    /// <summary>
+    /// P75（ADR-0019，借鉴 Cordis include 1.1.1 reconcile 最小子集）：外部修改检出回调——
+    /// file-wins（框架跳过本次写回，保留外部内容；嵌入方接日志/reload 管线吸收外部值）。
+    /// </summary>
+    public Action? OnExternalModification { get; set; }
+
+    /// <summary>框架最近一次成功写入的内容（外部修改检测基线；null = 尚未写过——首次写不判）。</summary>
+    private string? _lastWrittenContent;
+
     /// <param name="writeRetryLimit">共享占用重试次数（默认 10）。</param>
     /// <param name="accessDeniedRetryLimit">瞬态拒绝访问退避次数（默认 3，再降级只读）。</param>
     /// <param name="path">目标配置文件路径。</param>
@@ -167,7 +176,21 @@ public class ConfigFileWriter : IDisposable
         await _writeGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            // P75：外部修改检测（file-wins）——框架上次写入后磁盘被外部改动 → 跳过本次
+            // 框架写回（保留外部内容）+ 告警回调；首次写（无基线）不判。
+            // Cordis 对应语义：reconcile file wins；Keystone 侧外部值经 reload 管线吸收。
+            if (_lastWrittenContent is not null && File.Exists(_path))
+            {
+                var current = await File.ReadAllTextAsync(_path).ConfigureAwait(false);
+                if (!string.Equals(current, _lastWrittenContent, StringComparison.Ordinal))
+                {
+                    OnExternalModification?.Invoke();
+                    return;
+                }
+            }
+
             await WriteSerializedAsync(content).ConfigureAwait(false);
+            _lastWrittenContent = content;
         }
         finally
         {

@@ -51,9 +51,9 @@ public sealed class EventBus : IEventBus
         foreach (var entry in Snapshot<TEvent>(DispatchMode.Emit))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!ShouldDispatch(entry, publisher))
+            if (entry.Removed || !ShouldDispatch(entry, publisher))
             {
-                continue;
+                continue; // P75：分发快照中已注销的订阅者跳过（Cordis rc.4 removed 语义）
             }
 
             MarkOnce(entry);
@@ -104,9 +104,9 @@ public sealed class EventBus : IEventBus
         foreach (var entry in Snapshot<TEvent>(DispatchMode.Parallel))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!ShouldDispatch(entry, publisher))
+            if (entry.Removed || !ShouldDispatch(entry, publisher))
             {
-                continue;
+                continue; // P75：分发快照中已注销的订阅者跳过（Cordis rc.4 removed 语义）
             }
 
             MarkOnce(entry);
@@ -139,9 +139,9 @@ public sealed class EventBus : IEventBus
         foreach (var entry in Snapshot<TEvent>(DispatchMode.Serial))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!ShouldDispatch(entry, publisher))
+            if (entry.Removed || !ShouldDispatch(entry, publisher))
             {
-                continue;
+                continue; // P75：分发快照中已注销的订阅者跳过（Cordis rc.4 removed 语义）
             }
 
             MarkOnce(entry);
@@ -247,6 +247,7 @@ public sealed class EventBus : IEventBus
 
     private void Remove(HandlerEntry entry)
     {
+        entry.MarkRemoved(); // 快照外可见：已生成的分发快照据此跳过
         lock (_lock)
         {
             if (_handlers.TryGetValue(entry.EventType, out var list))
@@ -318,6 +319,10 @@ public sealed class EventBus : IEventBus
 
     private sealed class HandlerEntry
     {
+        // P75（ADR-0019，对齐 Cordis rc.4 Hook.removed）：分发快照生成后注销的订阅者
+        // 置位标记——分发循环跳过（修复前快照副本仍会执行已注销 handler）
+        private volatile bool _removed;
+
         public HandlerEntry(Type eventType, Delegate handler, DispatchMode mode, EventSubscriptionOptions options)
         {
             EventType = eventType;
@@ -325,6 +330,10 @@ public sealed class EventBus : IEventBus
             Mode = mode;
             Options = options;
         }
+
+        public bool Removed => _removed;
+
+        public void MarkRemoved() => _removed = true;
 
         public Type EventType { get; }
 

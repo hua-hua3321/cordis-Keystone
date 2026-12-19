@@ -16,7 +16,18 @@ public static class EntryParser
         ArgumentNullException.ThrowIfNull(yamlText);
 
         var stream = new YamlStream();
-        stream.Load(new StringReader(yamlText));
+        try
+        {
+            stream.Load(new StringReader(yamlText));
+        }
+        catch (YamlDotNet.Core.YamlException ex)
+        {
+            // P75（ADR-0019，对齐 Cordis loader rc.9 错误定位语义）：解析失败带行号——排错可用性
+            throw new Keystone.Core.Errors.KeystoneException(
+                Keystone.Core.Errors.ErrorCode.ConfigValidationFailed,
+                $"entry config YAML parse failed at line {ex.Start.Line}, column {ex.Start.Column}: {ex.Message}",
+                ex);
+        }
         if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is null)
         {
             return [];
