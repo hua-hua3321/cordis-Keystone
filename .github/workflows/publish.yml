@@ -69,4 +69,9 @@ jobs:
         run: dotnet pack cordis-csharp.slnx --no-build -c Release -o artifacts/nupkg -p:Version=${{ steps.version.outputs.version }}
 
       - name: Push to NuGet
-        run: dotnet nuget push "artifacts/nupkg/*.nupkg" --api-key ${{ secrets.KEYSTONE }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: |
+          set -o pipefail
+          dotnet nuget push "artifacts/nupkg/*.nupkg" --api-key ${{ secrets.KEYSTONE }} --source https://api.nuget.org/v3/index.json --skip-duplicate 2>&1 | tee /tmp/push.log || {
+            grep -iE 'error|40[0-9]|response status|conflict' /tmp/push.log | head -20 | sed 's/^/::error::/'
+            exit 1
+          }
